@@ -137,16 +137,17 @@ class Diagnostic:
 
 @dataclass(frozen=True)
 class DoctorReport:
+    """Status-only diagnostic report; never stores or exposes resolved secret values."""
+
     ok: bool
-    profile_path: str
+    profile_label: str
     diagnostics: tuple[Diagnostic, ...]
-    resolved: Mapping[str, str | Path]
 
     def to_safe_dict(self) -> dict[str, Any]:
-        """Serialize status-only report with zero secret values."""
+        """Serialize status-only report with zero secret values or raw host paths."""
         return {
             "ok": self.ok,
-            "profile_path": self.profile_path,
+            "profile": self.profile_label,
             "diagnostics": [
                 {
                     "resource_id": d.resource_id,
@@ -160,14 +161,57 @@ class DoctorReport:
         }
 
 
+def _json_no_duplicates_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise BetterEnvError("BE002", "duplicate key in JSON configuration")
+        obj[k] = v
+    return obj
+
+
+def _read_regular_file_bytes(path: Path, error_code: str) -> bytes:
+    """Open path safely without blocking on FIFOs and verify it is a regular file."""
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NONBLOCK"):
+        flags |= os.O_NONBLOCK
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise BetterEnvError(error_code, f"unable to open file: {path.name}") from exc
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise BetterEnvError(error_code, f"expected regular file: {path.name}")
+        chunks: list[bytes] = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except BetterEnvError:
+        raise
+    except OSError as exc:
+        raise BetterEnvError(error_code, f"unable to read file: {path.name}") from exc
+    finally:
+        os.close(fd)
+
+
 def _load_structured_file(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise BetterEnvError("BE002", f"config file not found: {path.name}")
     suffix = path.suffix.lower()
-    raw_bytes = path.read_bytes()
+    raw_bytes = _read_regular_file_bytes(path, "BE002")
     if suffix == ".json":
         try:
-            data = json.loads(raw_bytes.decode("utf-8"))
+            data = json.loads(
+                raw_bytes.decode("utf-8"),
+                object_pairs_hook=_json_no_duplicates_hook,
+            )
+        except BetterEnvError:
+            raise
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise BetterEnvError("BE002", f"invalid JSON in {path.name}") from exc
     elif suffix == ".toml":
@@ -233,23 +277,21 @@ def load_contract(contract_path: Path) -> Contract:
     data = _load_structured_file(contract_path)
 
     version = data.get("schema_version")
-    if isinstance(version, bool) or version != SCHEMA_VERSION:
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise BetterEnvError(
             "BE001", f"unsupported schema_version (expected {SCHEMA_VERSION})"
         )
 
     unknown_top = set(data) - ALLOWED_CONTRACT_KEYS
     if unknown_top:
-        raise BetterEnvError("BE002", f"unknown top-level keys: {sorted(unknown_top)}")
+        raise BetterEnvError("BE002", "unknown top-level key in contract")
 
     consumer_raw = data.get("consumer", {})
     if not isinstance(consumer_raw, dict):
         raise BetterEnvError("BE002", "consumer must be a table")
     unknown_consumer = set(consumer_raw) - ALLOWED_CONSUMER_KEYS
     if unknown_consumer:
-        raise BetterEnvError(
-            "BE002", f"unknown consumer keys: {sorted(unknown_consumer)}"
-        )
+        raise BetterEnvError("BE002", "unknown key in consumer table")
     consumer: dict[str, str] = {}
     for k, v in consumer_raw.items():
         if not isinstance(v, str) or not v:
@@ -265,20 +307,16 @@ def load_contract(contract_path: Path) -> Contract:
 
     for res_id, entry in resources_raw.items():
         if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
-            raise BetterEnvError("BE002", f"invalid resource id: {res_id!r}")
+            raise BetterEnvError("BE002", "invalid resource id in contract")
         if not isinstance(entry, dict):
             raise BetterEnvError("BE002", f"resource {res_id} must be a table", res_id)
 
         unknown_fields = set(entry) - ALLOWED_RESOURCE_KEYS
         if unknown_fields:
-            raise BetterEnvError(
-                "BE002",
-                f"unknown keys on {res_id}: {sorted(unknown_fields)}",
-                res_id,
-            )
+            raise BetterEnvError("BE002", f"unknown field on resource {res_id}", res_id)
 
         res_type = entry.get("type")
-        if res_type not in ALLOWED_RESOURCE_TYPES:
+        if not isinstance(res_type, str) or res_type not in ALLOWED_RESOURCE_TYPES:
             raise BetterEnvError("BE002", f"invalid type on {res_id}", res_id)
 
         required = entry.get("required")
@@ -291,7 +329,9 @@ def load_contract(contract_path: Path) -> Contract:
             )
 
         role = entry.get("role")
-        if role is not None and role not in ALLOWED_ROLES:
+        if role is not None and (
+            not isinstance(role, str) or role not in ALLOWED_ROLES
+        ):
             raise BetterEnvError("BE002", f"invalid role on {res_id}", res_id)
 
         consumer_key = entry.get("consumer_key")
@@ -305,7 +345,7 @@ def load_contract(contract_path: Path) -> Contract:
             if consumer_key in seen_consumer_keys:
                 raise BetterEnvError(
                     "BE002",
-                    f"duplicate consumer_key {consumer_key} on {res_id}",
+                    f"duplicate consumer_key on {res_id}",
                     res_id,
                 )
             seen_consumer_keys.add(consumer_key)
@@ -441,36 +481,58 @@ def resolve_profile_path(
     profile_file: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Path:
-    active_env = os.environ if env is None else env
+    if profile_name is not None and profile_file is not None:
+        raise BetterEnvError(
+            "BE002",
+            "cannot specify both explicit profile name and explicit profile file",
+        )
+
+    ext = contract_path.suffix.lower()
+
+    # Precedence 1: explicit arguments/flags before any environment variable.
     if profile_file is not None:
         return profile_file
+    if profile_name is not None:
+        if not PROFILE_NAME_RE.match(profile_name) or profile_name in (".", ".."):
+            raise BetterEnvError("BE002", "invalid profile name")
+        return repo_root / ".better-env" / "profiles" / f"{profile_name}{ext}"
+
+    # Precedence 2: environment selectors.
+    active_env = os.environ if env is None else env
     env_profile_file = active_env.get("BETTER_ENV_PROFILE_FILE")
     if env_profile_file:
         return Path(env_profile_file)
+    env_profile_name = active_env.get("BETTER_ENV_PROFILE")
+    if env_profile_name:
+        if not PROFILE_NAME_RE.match(env_profile_name) or env_profile_name in (
+            ".",
+            "..",
+        ):
+            raise BetterEnvError("BE002", "invalid profile name in BETTER_ENV_PROFILE")
+        return repo_root / ".better-env" / "profiles" / f"{env_profile_name}{ext}"
 
-    selected = profile_name or active_env.get("BETTER_ENV_PROFILE") or "default"
-    if not PROFILE_NAME_RE.match(selected) or selected in (".", ".."):
-        raise BetterEnvError("BE002", f"invalid profile name: {selected!r}")
-    ext = contract_path.suffix.lower()
-    return repo_root / ".better-env" / "profiles" / f"{selected}{ext}"
+    # Precedence 3: default profile.
+    return repo_root / ".better-env" / "profiles" / f"default{ext}"
 
 
 def load_profile(profile_path: Path) -> Profile:
     data = _load_structured_file(profile_path)
 
     version = data.get("schema_version")
-    if isinstance(version, bool) or version != SCHEMA_VERSION:
+    if type(version) is not int or version != SCHEMA_VERSION:
         raise BetterEnvError(
             "BE001", f"unsupported profile schema_version in {profile_path.name}"
         )
 
     unknown_top = set(data) - ALLOWED_PROFILE_KEYS
     if unknown_top:
-        raise BetterEnvError("BE002", f"unknown profile keys: {sorted(unknown_top)}")
+        raise BetterEnvError("BE002", "unknown top-level key in local profile")
 
     base_dir = data.get("base_dir", "repo")
-    if base_dir not in ALLOWED_BASE_DIRS:
-        raise BetterEnvError("BE002", f"invalid profile base_dir: {base_dir!r}")
+    if not isinstance(base_dir, str) or base_dir not in ALLOWED_BASE_DIRS:
+        raise BetterEnvError(
+            "BE002", "invalid base_dir in local profile (expected repo or profile)"
+        )
 
     bindings_raw = data.get("bindings")
     if not isinstance(bindings_raw, dict):
@@ -479,11 +541,11 @@ def load_profile(profile_path: Path) -> Profile:
     bindings: dict[str, Binding] = {}
     for res_id, entry in bindings_raw.items():
         if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
-            raise BetterEnvError("BE002", f"invalid resource id in profile: {res_id!r}")
+            raise BetterEnvError("BE002", "invalid resource id in local profile")
         if not isinstance(entry, dict):
             raise BetterEnvError("BE002", f"binding {res_id} must be a table", res_id)
         strategy = entry.get("strategy")
-        if strategy not in STRATEGY_KEYS:
+        if not isinstance(strategy, str) or strategy not in STRATEGY_KEYS:
             raise BetterEnvError("BE002", f"unsupported strategy on {res_id}", res_id)
         expected_keys = STRATEGY_KEYS[strategy]
         if set(entry) != expected_keys:
@@ -529,20 +591,22 @@ def load_profile(profile_path: Path) -> Profile:
 
 def parse_dotenv(path: Path) -> dict[str, str]:
     """Parse a dotenv file strictly as static data. Never echoes line content on error."""
+    raw_bytes = _read_regular_file_bytes(path, "BE012")
     try:
-        raw_text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise BetterEnvError(
-            "BE012", f"unable to read dotenv file: {path.name}"
-        ) from exc
+        raw_text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise DotenvParseError(1) from exc
 
     raw_text = raw_text.removeprefix("\ufeff")
 
+    # Split strictly on LF / CRLF (never Unicode line separators).
+    raw_lines = raw_text.split("\n")
+    if raw_lines and raw_lines[-1] == "":
+        raw_lines = raw_lines[:-1]
+
     values: dict[str, str] = {}
-    for line_no, raw_line in enumerate(raw_text.splitlines(), start=1):
-        line = raw_line.rstrip("\r")
+    for line_no, raw_line in enumerate(raw_lines, start=1):
+        line = raw_line.removesuffix("\r")
         stripped = line.lstrip(" \t")
         if not stripped or stripped.startswith("#"):
             continue
@@ -557,8 +621,14 @@ def parse_dotenv(path: Path) -> dict[str, str]:
         if not DOTENV_KEY_RE.match(key):
             raise DotenvParseError(line_no)
 
+        has_leading_ws = len(val_part) > 0 and val_part[0] in (" ", "\t")
         val_raw = val_part.lstrip(" \t")
         if not val_raw:
+            values[key] = ""
+            continue
+
+        # Handle comment-only assignments with whitespace between '=' and '#' (e.g. KEY= # comment).
+        if has_leading_ws and val_raw.startswith("#"):
             values[key] = ""
             continue
 
@@ -598,7 +668,6 @@ def parse_dotenv(path: Path) -> dict[str, str]:
                 raise DotenvParseError(line_no)
             values[key] = "".join(parsed_chars)
         else:
-            # Unquoted value: strip whitespace-preceded inline comment.
             comment_pos: int | None = None
             for idx, ch in enumerate(val_raw):
                 if ch == "#" and idx > 0 and val_raw[idx - 1] in (" ", "\t"):
@@ -617,74 +686,161 @@ def _resolve_relative_path(raw: str, base_root: Path) -> Path:
     return base_root / expanded
 
 
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(65536), b""):
+def _open_and_hash_regular_file(path: Path, compute_hash: bool) -> str | None:
+    """Open path once nonblocking, verify S_ISREG, and optionally compute SHA-256."""
+    flags = os.O_RDONLY
+    if hasattr(os, "O_NONBLOCK"):
+        flags |= os.O_NONBLOCK
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        raise BetterEnvError("BE017", "bound file is not readable") from exc
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise BetterEnvError("BE017", "expected regular file at bound path")
+        if not compute_hash:
+            return None
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
             digest.update(chunk)
-    return digest.hexdigest()
+        return digest.hexdigest()
+    except BetterEnvError:
+        raise
+    except OSError as exc:
+        raise BetterEnvError("BE017", "failed reading bound file") from exc
+    finally:
+        os.close(fd)
 
 
-def _is_git_worktree(repo_root: Path) -> bool:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+def _run_git(repo_root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo_root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return None
+
+
+def _is_git_worktree(repo_root: Path) -> bool | None:
+    """Returns True/False, or None if the git binary is unavailable."""
+    proc = _run_git(repo_root, "rev-parse", "--is-inside-work-tree")
+    if proc is None:
+        return None
     return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
 def _git_ls_files(repo_root: Path, rel_path: str) -> list[str]:
-    proc = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_root),
-            "-c",
-            "core.quotePath=false",
-            "ls-files",
-            "--",
-            rel_path,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
+    proc = _run_git(repo_root, "-c", "core.quotePath=false", "ls-files", "--", rel_path)
+    if proc is None or proc.returncode != 0:
         return []
     return [line for line in proc.stdout.splitlines() if line]
 
 
-def _git_check_ignore(repo_root: Path, rel_path: str) -> bool:
-    proc = subprocess.run(
-        ["git", "-C", str(repo_root), "check-ignore", "-q", "--", rel_path],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc.returncode == 0
+def _git_ignored_by_repo_gitignore(repo_root: Path, rel_path: str) -> bool:
+    """Confirm rel_path is ignored by a repo-owned .gitignore (not global/info exclude)."""
+    proc = _run_git(repo_root, "check-ignore", "-v", "--no-index", "--", rel_path)
+    if proc is None or proc.returncode != 0:
+        return False
+    for line in proc.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        meta = line.split("\t", 1)[0]
+        source_file = meta.split(":", 1)[0]
+        if source_file == ".gitignore" or source_file.endswith("/.gitignore"):
+            return True
+    return False
 
 
-def _path_relative_to_repo(path: Path, repo_root: Path) -> str | None:
+def _literal_rel_to_repo(path: Path, repo_root: Path) -> str | None:
+    """Compute repo-relative path without resolving symlinks on path itself."""
+    norm_path = Path(os.path.normpath(str(path)))
+    norm_root = Path(os.path.normpath(str(repo_root)))
     try:
-        rel = path.resolve(strict=False).relative_to(repo_root.resolve(strict=False))
-        return rel.as_posix()
+        return norm_path.relative_to(norm_root).as_posix()
     except ValueError:
         return None
 
 
-def write_profile_atomic(profile_path: Path, content: str) -> None:
-    """Write a local profile atomically with 0700 parent dir and 0600 file permissions."""
-    parent = profile_path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    if os.name == "posix":
-        os.chmod(parent, 0o700)
-        parent_mode = stat.S_IMODE(parent.stat().st_mode)
-        if parent_mode & stat.S_IWOTH:
+def _resolved_rel_to_repo(path: Path, repo_root: Path) -> str | None:
+    try:
+        return (
+            path.resolve(strict=False)
+            .relative_to(repo_root.resolve(strict=False))
+            .as_posix()
+        )
+    except ValueError:
+        return None
+
+
+def _ensure_private_dir_chain(target_dir: Path, anchor: Path | None = None) -> None:
+    """Create/validate directory chain without following symlinks or permitting world-writable dirs."""
+    resolved_anchor = anchor.resolve() if anchor is not None else target_dir.anchor
+    base = Path(resolved_anchor)
+    try:
+        rel_parts = target_dir.relative_to(base).parts
+    except ValueError:
+        base = Path(target_dir.anchor)
+        rel_parts = (
+            target_dir.parts[1:] if target_dir.is_absolute() else target_dir.parts
+        )
+
+    cur = base
+    for part in rel_parts:
+        cur = cur / part
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            cur.mkdir(mode=0o700)
+            if os.name == "posix":
+                os.chmod(cur, 0o700)
+            continue
+
+        if stat.S_ISLNK(st.st_mode):
+            raise BetterEnvError(
+                "BE002", "refusing to traverse symlinked profile directory"
+            )
+        if not stat.S_ISDIR(st.st_mode):
+            raise BetterEnvError("BE002", "profile parent path is not a directory")
+        if os.name == "posix" and (stat.S_IMODE(st.st_mode) & stat.S_IWOTH):
             raise BetterEnvError(
                 "BE002", "profile directory must not be world-writable"
             )
+        if os.name == "posix":
+            os.chmod(cur, 0o700)
+
+
+def write_profile_atomic(
+    profile_path: Path,
+    content: str,
+    *,
+    anchor: Path | None = None,
+) -> None:
+    """Write a local profile atomically with private non-symlinked directories and 0600 mode."""
+    parent = profile_path.parent
+    _ensure_private_dir_chain(parent, anchor=anchor)
+
+    # Verify parent again without following symlinks.
+    if os.name == "posix" and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"):
+        try:
+            dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError as exc:
+            raise BetterEnvError("BE002", "unsafe profile directory") from exc
+        try:
+            st = os.fstat(dir_fd)
+            if stat.S_IMODE(st.st_mode) & stat.S_IWOTH:
+                raise BetterEnvError(
+                    "BE002", "profile directory must not be world-writable"
+                )
+        finally:
+            os.close(dir_fd)
 
     if profile_path.is_symlink():
         raise BetterEnvError("BE002", "refusing to overwrite symlinked profile path")
@@ -698,6 +854,10 @@ def write_profile_atomic(profile_path: Path, content: str) -> None:
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+        if profile_path.is_symlink():
+            raise BetterEnvError(
+                "BE002", "refusing to overwrite symlinked profile path"
+            )
         os.replace(tmp_path, profile_path)
     except Exception:
         if tmp_path.exists():
@@ -727,9 +887,172 @@ class Resolver:
         )
         self.env = os.environ if env is None else env
 
-    def doctor(
-        self, *, verify_hash: bool = False, check_git: bool = True
-    ) -> DoctorReport:
+    def _safe_profile_label(self) -> str:
+        rel = _literal_rel_to_repo(self.profile_path, self.repo_root)
+        if rel is not None:
+            return rel
+        return self.profile_path.name
+
+    def _validate_local_path(
+        self,
+        res_id: str,
+        spec: ResourceSpec,
+        strategy: str,
+        raw_path: str,
+        base_root: Path,
+        verify_hash: bool,
+    ) -> tuple[Diagnostic, Path | None]:
+        target = _resolve_relative_path(raw_path, base_root)
+        if target.is_symlink() and not target.exists():
+            return (
+                Diagnostic(
+                    res_id, strategy, "BE016", "error", "broken symlink at bound path"
+                ),
+                None,
+            )
+        if not target.exists():
+            if spec.required:
+                return (
+                    Diagnostic(
+                        res_id, strategy, "BE015", "error", "bound path does not exist"
+                    ),
+                    None,
+                )
+            return (
+                Diagnostic(
+                    res_id,
+                    strategy,
+                    "OPTIONAL_MISSING",
+                    "pass",
+                    "optional path missing",
+                ),
+                None,
+            )
+
+        if spec.resource_type == "file":
+            try:
+                need_hash = bool(spec.sha256 and (verify_hash or spec.verify_hash))
+                actual = _open_and_hash_regular_file(target, compute_hash=need_hash)
+            except BetterEnvError as exc:
+                return Diagnostic(
+                    res_id, strategy, exc.code, "error", exc.message
+                ), None
+            if need_hash and actual != spec.sha256:
+                return (
+                    Diagnostic(
+                        res_id, strategy, "BE019", "error", "file sha256 mismatch"
+                    ),
+                    None,
+                )
+            return Diagnostic(res_id, strategy, "OK", "pass", "verified"), target
+
+        # Directory resource validation.
+        if not target.is_dir():
+            return (
+                Diagnostic(
+                    res_id,
+                    strategy,
+                    "BE017",
+                    "error",
+                    "expected directory at bound path",
+                ),
+                None,
+            )
+        if not os.access(target, os.R_OK | os.X_OK):
+            return (
+                Diagnostic(
+                    res_id,
+                    strategy,
+                    "BE017",
+                    "error",
+                    "bound directory is not readable",
+                ),
+                None,
+            )
+
+        if spec.markers:
+            resolved_dir = target.resolve()
+            missing_or_invalid: list[str] = []
+            for marker in spec.markers:
+                marker_path = target / marker
+                try:
+                    resolved_marker = marker_path.resolve(strict=True)
+                except OSError:
+                    missing_or_invalid.append(marker)
+                    continue
+                try:
+                    resolved_marker.relative_to(resolved_dir)
+                except ValueError:
+                    missing_or_invalid.append(marker)
+                    continue
+                try:
+                    st = resolved_marker.stat()
+                except OSError:
+                    missing_or_invalid.append(marker)
+                    continue
+                if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                    missing_or_invalid.append(marker)
+            if missing_or_invalid:
+                return (
+                    Diagnostic(
+                        res_id,
+                        strategy,
+                        "BE018",
+                        "error",
+                        f"missing or invalid markers: {', '.join(missing_or_invalid)}",
+                    ),
+                    None,
+                )
+
+        return Diagnostic(res_id, strategy, "OK", "pass", "verified"), target
+
+    def _check_symlink_containment(self, diagnostics: list[Diagnostic]) -> None:
+        """Check workspace symlink parent containment independently of Git availability."""
+        resolved_root = self.repo_root.resolve()
+        for res_id, spec in self.contract.resources.items():
+            if spec.symlink_path is None:
+                continue
+            dest = self.repo_root / spec.symlink_path
+            parent_resolved = dest.parent.resolve(strict=False)
+            try:
+                parent_rel = parent_resolved.relative_to(resolved_root).as_posix()
+            except ValueError:
+                diagnostics.append(
+                    Diagnostic(
+                        res_id,
+                        "symlink",
+                        "BE022",
+                        "error",
+                        f"symlink_path {spec.symlink_path} parent resolves outside repo root",
+                    )
+                )
+                continue
+            full_resolved_rel = (
+                spec.symlink_path.split("/")[-1]
+                if parent_rel == "."
+                else f"{parent_rel}/{dest.name}"
+            )
+            for forbidden in FORBIDDEN_SYMLINK_PREFIXES:
+                if full_resolved_rel == forbidden or full_resolved_rel.startswith(
+                    f"{forbidden}/"
+                ):
+                    diagnostics.append(
+                        Diagnostic(
+                            res_id,
+                            "symlink",
+                            "BE022",
+                            "error",
+                            f"symlink_path {spec.symlink_path} resolves into protected {forbidden}",
+                        )
+                    )
+                    break
+
+    def _evaluate(
+        self,
+        *,
+        verify_hash: bool = False,
+        check_git: bool = True,
+    ) -> tuple[DoctorReport, dict[str, str | Path]]:
         diagnostics: list[Diagnostic] = []
         resolved: dict[str, str | Path] = {}
         dotenv_cache: dict[Path, dict[str, str] | BetterEnvError] = {}
@@ -743,7 +1066,6 @@ class Resolver:
             else self.repo_root
         )
 
-        # Resolve each contract resource through its explicitly bound strategy.
         for res_id, spec in self.contract.resources.items():
             binding = profile.bindings.get(res_id) if profile is not None else None
             if binding is None:
@@ -763,21 +1085,6 @@ class Resolver:
                             "optional resource not bound",
                         )
                     )
-                continue
-
-            if (
-                binding.strategy in ("ambient", "dotenv")
-                and spec.resource_type != "string"
-            ):
-                diagnostics.append(
-                    Diagnostic(
-                        res_id,
-                        binding.strategy,
-                        "BE002",
-                        "error",
-                        f"strategy {binding.strategy} requires string resource",
-                    )
-                )
                 continue
 
             if binding.strategy == "local-path" and spec.resource_type == "string":
@@ -816,11 +1123,18 @@ class Resolver:
                                 f"optional ambient variable {binding.var} unset",
                             )
                         )
-                else:
+                elif spec.resource_type == "string":
                     resolved[res_id] = val
                     diagnostics.append(
                         Diagnostic(res_id, "ambient", "OK", "pass", "verified")
                     )
+                else:
+                    diag, path_val = self._validate_local_path(
+                        res_id, spec, "ambient", val, base_root, verify_hash
+                    )
+                    diagnostics.append(diag)
+                    if path_val is not None:
+                        resolved[res_id] = path_val
 
             elif binding.strategy == "dotenv":
                 assert binding.file is not None and binding.key is not None
@@ -885,121 +1199,27 @@ class Resolver:
                                 f"optional dotenv key {binding.key} missing",
                             )
                         )
-                else:
+                elif spec.resource_type == "string":
                     resolved[res_id] = val
                     diagnostics.append(
                         Diagnostic(res_id, "dotenv", "OK", "pass", "verified")
                     )
+                else:
+                    diag, path_val = self._validate_local_path(
+                        res_id, spec, "dotenv", val, base_root, verify_hash
+                    )
+                    diagnostics.append(diag)
+                    if path_val is not None:
+                        resolved[res_id] = path_val
 
             elif binding.strategy == "local-path":
                 assert binding.path is not None
-                target = _resolve_relative_path(binding.path, base_root)
-                if target.is_symlink() and not target.exists():
-                    diagnostics.append(
-                        Diagnostic(
-                            res_id,
-                            "local-path",
-                            "BE016",
-                            "error",
-                            "broken symlink at bound path",
-                        )
-                    )
-                    continue
-                if not target.exists():
-                    if spec.required:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "local-path",
-                                "BE015",
-                                "error",
-                                "bound path does not exist",
-                            )
-                        )
-                    else:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "local-path",
-                                "OPTIONAL_MISSING",
-                                "pass",
-                                "optional path missing",
-                            )
-                        )
-                    continue
-
-                if spec.resource_type == "file" and not target.is_file():
-                    diagnostics.append(
-                        Diagnostic(
-                            res_id,
-                            "local-path",
-                            "BE017",
-                            "error",
-                            "expected file at bound path",
-                        )
-                    )
-                    continue
-                if spec.resource_type == "directory" and not target.is_dir():
-                    diagnostics.append(
-                        Diagnostic(
-                            res_id,
-                            "local-path",
-                            "BE017",
-                            "error",
-                            "expected directory at bound path",
-                        )
-                    )
-                    continue
-                if not os.access(target, os.R_OK):
-                    diagnostics.append(
-                        Diagnostic(
-                            res_id,
-                            "local-path",
-                            "BE017",
-                            "error",
-                            "bound path is not readable",
-                        )
-                    )
-                    continue
-
-                if spec.resource_type == "directory" and spec.markers:
-                    missing_markers = [
-                        m for m in spec.markers if not (target / m).exists()
-                    ]
-                    if missing_markers:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "local-path",
-                                "BE018",
-                                "error",
-                                f"missing markers: {', '.join(missing_markers)}",
-                            )
-                        )
-                        continue
-
-                if (
-                    spec.resource_type == "file"
-                    and spec.sha256
-                    and (verify_hash or spec.verify_hash)
-                ):
-                    actual = _file_sha256(target)
-                    if actual != spec.sha256:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "local-path",
-                                "BE019",
-                                "error",
-                                "file sha256 mismatch",
-                            )
-                        )
-                        continue
-
-                resolved[res_id] = target
-                diagnostics.append(
-                    Diagnostic(res_id, "local-path", "OK", "pass", "verified")
+                diag, path_val = self._validate_local_path(
+                    res_id, spec, "local-path", binding.path, base_root, verify_hash
                 )
+                diagnostics.append(diag)
+                if path_val is not None:
+                    resolved[res_id] = path_val
 
         # Flag stale local bindings without deleting them.
         if profile is not None:
@@ -1015,17 +1235,32 @@ class Resolver:
                         )
                     )
 
-        # Git and workspace symlink hygiene checks (scoped to reserved local paths only).
-        if check_git and _is_git_worktree(self.repo_root):
-            self._check_git_hygiene(profile, base_root, diagnostics)
+        # Always verify workspace symlink containment even when --no-git is set.
+        self._check_symlink_containment(diagnostics)
+
+        # Git hygiene checks when requested and inside a Git worktree.
+        if check_git:
+            in_git = _is_git_worktree(self.repo_root)
+            if in_git is True:
+                self._check_git_hygiene(profile, base_root, diagnostics)
+            elif in_git is None and (self.repo_root / ".git").exists():
+                diagnostics.append(
+                    Diagnostic(
+                        "_git_hygiene",
+                        "git",
+                        "BE021",
+                        "warning",
+                        "git executable not found; pass --no-git in minimal containers",
+                    )
+                )
 
         has_errors = any(d.severity == "error" for d in diagnostics)
-        return DoctorReport(
+        report = DoctorReport(
             ok=not has_errors,
-            profile_path=str(self.profile_path),
+            profile_label=self._safe_profile_label(),
             diagnostics=tuple(diagnostics),
-            resolved=resolved,
         )
+        return report, resolved
 
     def _check_git_hygiene(
         self,
@@ -1033,6 +1268,7 @@ class Resolver:
         base_root: Path,
         diagnostics: list[Diagnostic],
     ) -> None:
+        # Check .better-env/ and the selected in-repo profile path.
         if _git_ls_files(self.repo_root, ".better-env"):
             diagnostics.append(
                 Diagnostic(
@@ -1043,16 +1279,23 @@ class Resolver:
                     ".better-env/ contains tracked files in Git index",
                 )
             )
-        elif not _git_check_ignore(self.repo_root, ".better-env/profiles/default.toml"):
-            diagnostics.append(
-                Diagnostic(
-                    "_git_hygiene",
-                    "git",
-                    "BE021",
-                    "error",
-                    ".better-env/ is not ignored by .gitignore",
-                )
+        else:
+            probe_rel = (
+                _literal_rel_to_repo(self.profile_path, self.repo_root)
+                or ".better-env/profiles/default.toml"
             )
+            if _git_ls_files(
+                self.repo_root, probe_rel
+            ) or not _git_ignored_by_repo_gitignore(self.repo_root, probe_rel):
+                diagnostics.append(
+                    Diagnostic(
+                        "_git_hygiene",
+                        "git",
+                        "BE021",
+                        "error",
+                        f"{probe_rel} must be untracked and ignored by repo .gitignore",
+                    )
+                )
 
         if profile is not None:
             checked_dotenv: set[str] = set()
@@ -1060,28 +1303,36 @@ class Resolver:
                 if binding.strategy != "dotenv" or binding.file is None:
                     continue
                 dotenv_path = _resolve_relative_path(binding.file, base_root)
-                rel = _path_relative_to_repo(dotenv_path, self.repo_root)
-                if rel is None or rel in checked_dotenv:
-                    continue
-                checked_dotenv.add(rel)
-                if _git_ls_files(self.repo_root, rel) or not _git_check_ignore(
-                    self.repo_root, rel
-                ):
-                    diagnostics.append(
-                        Diagnostic(
-                            res_id,
-                            "dotenv",
-                            "BE021",
-                            "error",
-                            f"bound dotenv path {rel} must be gitignored and untracked",
-                        )
+                # Check both literal in-repo path (e.g., symlink) and resolved in-repo referent.
+                candidates = {
+                    rel
+                    for rel in (
+                        _literal_rel_to_repo(dotenv_path, self.repo_root),
+                        _resolved_rel_to_repo(dotenv_path, self.repo_root),
                     )
+                    if rel is not None
+                }
+                for rel in sorted(candidates):
+                    if rel in checked_dotenv:
+                        continue
+                    checked_dotenv.add(rel)
+                    if _git_ls_files(
+                        self.repo_root, rel
+                    ) or not _git_ignored_by_repo_gitignore(self.repo_root, rel):
+                        diagnostics.append(
+                            Diagnostic(
+                                res_id,
+                                "dotenv",
+                                "BE021",
+                                "error",
+                                f"bound dotenv path {rel} must be untracked and ignored by repo .gitignore",
+                            )
+                        )
 
         for res_id, spec in self.contract.resources.items():
             if spec.symlink_path is None:
                 continue
-            tracked = _git_ls_files(self.repo_root, spec.symlink_path)
-            if tracked:
+            if _git_ls_files(self.repo_root, spec.symlink_path):
                 diagnostics.append(
                     Diagnostic(
                         res_id,
@@ -1091,33 +1342,42 @@ class Resolver:
                         f"symlink_path {spec.symlink_path} conflicts with tracked file",
                     )
                 )
-            elif not _git_check_ignore(self.repo_root, spec.symlink_path):
+            elif not _git_ignored_by_repo_gitignore(self.repo_root, spec.symlink_path):
                 diagnostics.append(
                     Diagnostic(
                         res_id,
                         "symlink",
                         "BE021",
                         "error",
-                        f"symlink_path {spec.symlink_path} must be gitignored",
+                        f"symlink_path {spec.symlink_path} must be ignored by repo .gitignore",
                     )
                 )
 
+    def doctor(
+        self, *, verify_hash: bool = False, check_git: bool = True
+    ) -> DoctorReport:
+        report, _ = self._evaluate(verify_hash=verify_hash, check_git=check_git)
+        return report
+
     def load_all(
-        self, *, verify_hash: bool = False, check_git: bool = False
+        self,
+        *,
+        verify_hash: bool = False,
+        check_git: bool = False,
     ) -> Mapping[str, str | Path]:
-        report = self.doctor(verify_hash=verify_hash, check_git=check_git)
+        report, resolved = self._evaluate(verify_hash=verify_hash, check_git=check_git)
         if not report.ok:
             first = next(d for d in report.diagnostics if d.severity == "error")
             raise BetterEnvError(
-                first.status, f"{first.resource_id}: {first.detail}", first.resource_id
+                first.status,
+                f"{first.resource_id}: {first.detail}",
+                first.resource_id,
             )
-        return report.resolved
+        return resolved
 
     def get_string(self, resource_id: str) -> str | None:
         if resource_id not in self.contract.resources:
-            raise BetterEnvError(
-                "BE002", f"unknown resource id: {resource_id}", resource_id
-            )
+            raise BetterEnvError("BE002", "unknown resource id", resource_id)
         spec = self.contract.resources[resource_id]
         if spec.resource_type != "string":
             raise BetterEnvError(
@@ -1129,9 +1389,7 @@ class Resolver:
 
     def get_path(self, resource_id: str, *, verify_hash: bool = False) -> Path | None:
         if resource_id not in self.contract.resources:
-            raise BetterEnvError(
-                "BE002", f"unknown resource id: {resource_id}", resource_id
-            )
+            raise BetterEnvError("BE002", "unknown resource id", resource_id)
         spec = self.contract.resources[resource_id]
         if spec.resource_type not in ("file", "directory"):
             raise BetterEnvError(
@@ -1207,7 +1465,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_val = sub.add_parser(
-        "validate-contract", help="Validate env-contract.toml statically (CI-safe)"
+        "validate-contract",
+        help="Validate env-contract.toml statically (CI-safe)",
     )
     p_val.add_argument(
         "--repo-root",

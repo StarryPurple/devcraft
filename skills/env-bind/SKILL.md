@@ -56,10 +56,10 @@ Allow every resource to choose its own strategy independently:
 
 ### 4. Write profile atomically and materialize opt-in symlinks
 
-1. Write `.better-env/profiles/<name>.toml` atomically inside a `0700` directory with `0600` file permissions (rejecting symlinked destination files).
+1. Write `.better-env/profiles/<name>.toml` atomically inside verified non-symlink, non-world-writable `0700` directories (`.better-env` and `profiles`) with `0600` file permissions, rejecting symlinked destination files.
 2. If `env-contract.toml` declares opt-in `symlink_path` entries and the collaborator approved workspace symlinks:
-   - Verify each `symlink_path` stays inside repo root, is gitignored, does not overwrite a tracked regular file, and does not enter `.agents/notes/` or `.agents/records/`.
-   - Create or update the symlink pointing to the resolved `local-path`.
+   - Verify the resolved parent directory stays inside repo root and outside `.agents/notes/` and `.agents/records/`, and that `symlink_path` is gitignored and untracked.
+   - Allow creating or updating the symlink **only** when the destination does not exist or is already a symlink—never overwrite an existing regular file or directory (tracked or ignored).
 
 ### 5. Verify with `env-doctor`
 

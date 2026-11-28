@@ -53,8 +53,9 @@ Follow [references/grill-protocol.md](references/grill-protocol.md):
   1. Write `env-contract.toml` at repository root (or `env-contract.json` only if the target ecosystem lacks a TOML parser; ship one format per repo). Never name the committed contract `.env*`.
   2. Update `.gitignore` additively to ignore `.better-env/` and `.env.local` (plus any approved workspace symlink paths), preserving existing `.env*`, `!.env.example`, and `.agents/scratch/` rules.
   3. Wire the approved single owning consumption surface (and headless doctor command if selected). Run the repository's native formatter and linter on any generated code.
-  4. Edit canonical `AGENTS.md` (never the `CLAUDE.md` symlink) additively with a 1–3 line block linking `[env-contract.toml](env-contract.toml)`, stating the headless doctor command, and noting `env-bind` / `env-doctor`. Cite gitignored files (`.better-env/`, `.env.local`) in inline code backticks only, never as Markdown links.
-  5. Validate the contract schema and, if `better-docs` is present, run `./scripts/check-docs.sh` to confirm zero `BD010` budget or `BD020` link regressions.
+  4. If the user opted into verbatim vendoring of steady-state skills (`env-bind`, `env-doctor`), copy each complete skill directory (`SKILL.md` plus `references/`) verbatim into `.agents/skills/` and verify all internal relative links resolve.
+  5. Edit canonical `AGENTS.md` (never the `CLAUDE.md` symlink) additively with a 1–3 line block linking the selected contract filename (`[env-contract.toml](env-contract.toml)` or `[env-contract.json](env-contract.json)`), stating the headless doctor command, and noting `env-bind` / `env-doctor`. Cite gitignored files (`.better-env/`, `.env.local`) in inline code backticks only, never as Markdown links.
+  6. Validate the contract schema and, if `better-docs` is present, run `./scripts/check-docs.sh` to confirm zero `BD010` budget or `BD020` link regressions.
 - **Brownfield (read-only output)**:
   1. Do not edit source code, `.gitignore`, `AGENTS.md`, or hook runners yet.
   2. Write the migration plan as an explicit planning artifact to:

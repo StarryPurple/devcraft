@@ -52,7 +52,7 @@ Local profiles are strictly gitignored. Because a shared `$HOME` or NFS checkout
 
 ### Profile selection precedence
 
-1. Explicit CLI flag (`--profile <name>` or `--profile-file <path>`) or explicit function argument.
+1. Explicit CLI flag (`--profile <name>` or `--profile-file <path>`) or explicit function argument (supplying both simultaneously fails `BE002`).
 2. Environment variable `BETTER_ENV_PROFILE` (name matching `^[a-zA-Z0-9._-]+$`) or `BETTER_ENV_PROFILE_FILE` (explicit path).
 3. Default profile name `default` (`.better-env/profiles/default.toml`, or `.json` in JSON mode).
 
@@ -71,16 +71,16 @@ Never select profiles heuristically from `hostname` across login and compute nod
 
 Every resource binds independently to one of three pure runtime strategies:
 
-1. **`ambient`** (`type = "string"` or path string):
+1. **`ambient`** (`type = "string"`, `"file"`, or `"directory"`):
    - Fields: `strategy = "ambient"`, `var = "<ENV_VAR_NAME>"`.
-   - Reads `os.environ.get(var)` from the active process environment. Fails `MISSING_VALUE` if unset or empty (`len == 0`).
-2. **`dotenv`** (`type = "string"` or path string):
+   - Reads `os.environ.get(var)` from the active process environment. Fails `BE011` if unset or empty (`len == 0`). When bound to a `file` or `directory` resource, the resolved path string runs through the same `base_dir` resolution, readability, marker, and digest validation as `local-path`.
+2. **`dotenv`** (`type = "string"`, `"file"`, or `"directory"`):
    - Fields: `strategy = "dotenv"`, `file = "<path>"`, `key = "<KEY_NAME>"`.
-   - Reads strictly from the specified dotenv file as data (an existing ambient variable does **not** silently shadow an explicit `dotenv` binding). Fails `MISSING_FILE` if the dotenv file is absent, or `MISSING_VALUE` if the key is absent or empty.
+   - Reads strictly from the specified dotenv file as data (an existing ambient variable does **not** silently shadow an explicit `dotenv` binding). Fails `BE012` if the dotenv file is absent or non-regular, or `BE014` if the key is absent or empty. When bound to a `file` or `directory` resource, the resolved path string runs through the same `base_dir` resolution and path validation as `local-path`.
 3. **`local-path`** (`type = "file"` or `type = "directory"`):
    - Fields: `strategy = "local-path"`, `path = "<local-or-mount-path>"`.
    - Expands leading `~` and resolves relative paths against `base_dir` (`repo` root or profile directory), never arbitrary `cwd`.
-   - Deliberate symlinks pointing to real external storage are allowed on read; broken symlinks report `BROKEN_SYMLINK`, missing targets report `MISSING_PATH`, unreadable targets report `UNREADABLE_PATH`, and wrong filesystem types report `WRONG_TYPE`.
+   - Deliberate symlinks pointing to real external storage are allowed on read; broken symlinks report `BE016`, missing targets report `BE015`, unreadable targets or wrong filesystem types report `BE017`, and directory `markers` must resolve to regular files or directories contained inside the bound directory (`BE018`).
 
 ### Atomic profile writes
 

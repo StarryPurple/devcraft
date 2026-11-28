@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import better_env
@@ -88,11 +89,15 @@ class TestContractAndDotenv(unittest.TestCase):
             parsed_json = better_env.load_contract(json_contract)
             self.assertEqual(parsed_toml.resources, parsed_json.resources)
 
-    def test_contract_rejects_bad_schema_markers_and_url_creds(self) -> None:
+    def test_contract_rejects_bad_schema_types_floats_duplicates_and_creds(
+        self,
+    ) -> None:
         cases = [
             ("schema_version = 2\n[resources]\n", "BE001"),
+            ("schema_version = 1.0\n[resources]\n", "BE001"),
+            ('schema_version = 1\nextra = "nope"\n[resources]\n', "BE002"),
             (
-                'schema_version = 1\nextra = "nope"\n[resources]\n',
+                'schema_version = 1\n[resources.m]\ntype = ["directory"]\nrequired = true\nsensitive = false\n',
                 "BE002",
             ),
             (
@@ -139,7 +144,20 @@ class TestContractAndDotenv(unittest.TestCase):
                     better_env.load_contract(path)
                 self.assertEqual(ctx.exception.code, expected_code, msg=content)
 
-    def test_dotenv_data_semantics_and_redacted_parse_error(self) -> None:
+        # Duplicate JSON keys and float version in JSON must fail cleanly.
+        with tempfile.TemporaryDirectory() as tmp:
+            dup_json = Path(tmp) / "env-contract.json"
+            dup_json.write_text(
+                '{"schema_version": 1, "resources": {'
+                '"a": {"type": "string", "required": true, "sensitive": false}, '
+                '"a": {"type": "string", "required": false, "sensitive": false}}}',
+                encoding="utf-8",
+            )
+            with self.assertRaises(better_env.BetterEnvError) as ctx:
+                better_env.load_contract(dup_json)
+            self.assertEqual(ctx.exception.code, "BE002")
+
+    def test_dotenv_data_semantics_comment_only_unicode_and_redaction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / ".env.local"
             env_file.write_bytes(
@@ -151,6 +169,8 @@ class TestContractAndDotenv(unittest.TestCase):
                 b"DUP=first\n"
                 b"DUP=second\n"
                 b"EMPTY=\n"
+                b"COMMENT_ONLY=   # not a secret value\n"
+                b"HASH_LITERAL=#keepme\n" + "UNICODE_SEP=alpha\u2028beta\n".encode()
             )
             parsed = better_env.parse_dotenv(env_file)
             self.assertEqual(parsed["SIMPLE"], "abc=123")
@@ -158,6 +178,9 @@ class TestContractAndDotenv(unittest.TestCase):
             self.assertEqual(parsed["DOUBLE"], "line1\n$NO_EXPAND # inside")
             self.assertEqual(parsed["DUP"], "second")
             self.assertEqual(parsed["EMPTY"], "")
+            self.assertEqual(parsed["COMMENT_ONLY"], "")
+            self.assertEqual(parsed["HASH_LITERAL"], "#keepme")
+            self.assertEqual(parsed["UNICODE_SEP"], "alpha\u2028beta")
 
             # Malformed line with a secret value must report line number only, never the secret.
             bad_file = Path(tmp) / ".env.bad"
@@ -168,6 +191,14 @@ class TestContractAndDotenv(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "BE013")
             self.assertIn("line 2", ctx.exception.message)
             self.assertNotIn(secret, ctx.exception.message)
+
+            # FIFO special file must fail BE012 immediately without blocking.
+            if hasattr(os, "mkfifo"):
+                fifo_path = Path(tmp) / ".env.fifo"
+                os.mkfifo(fifo_path)
+                with self.assertRaises(better_env.BetterEnvError) as fifo_ctx:
+                    better_env.parse_dotenv(fifo_path)
+                self.assertEqual(fifo_ctx.exception.code, "BE012")
 
 
 class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
@@ -203,14 +234,13 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
         )
         return payload, digest
 
-    def test_collaborators_alice_bob_and_slurm_context(self) -> None:
+    def test_collaborators_alice_bob_ambient_paths_and_slurm_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = tmp_path / "repo"
             repo.mkdir()
             payload, _ = self._create_project(repo)
 
-            # Shared local assets
             rel_model = repo / "local_models" / "m1"
             rel_model.mkdir(parents=True)
             (rel_model / "config.json").write_text("{}\n", encoding="utf-8")
@@ -223,10 +253,10 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
             eval_path.parent.mkdir(parents=True)
             eval_path.write_bytes(payload)
 
-            # Collaborator A (dotenv + relative path + staging provenance ignored by runtime)
+            # Collaborator A: dotenv secret + relative local-path + ignored [staging] metadata.
             alice_secret = "sk-alice-dotenv-secret-xyz"
             (repo / ".env.local").write_text(
-                f"OPENAI_API_KEY={alice_secret}\n",
+                f"OPENAI_API_KEY={alice_secret}\nEVAL_PATH={eval_path.as_posix()}\n",
                 encoding="utf-8",
             )
             alice_profile = repo / ".better-env" / "profiles" / "alice.toml"
@@ -242,14 +272,16 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
                 'strategy = "local-path"\n'
                 'path = "local_models/m1"\n\n'
                 "[bindings.eval_file]\n"
-                'strategy = "local-path"\n'
-                f'path = "{eval_path.as_posix()}"\n\n'
+                'strategy = "dotenv"\n'
+                'file = ".env.local"\n'
+                'key = "EVAL_PATH"\n\n'
                 "[bindings.retired_old_id]\n"
                 'strategy = "ambient"\n'
                 'var = "UNUSED"\n\n'
                 "[staging.base_model]\n"
                 'source_kind = "https-mirror"\n'
                 'cmd = "echo MUST_NEVER_EXECUTE"\n',
+                anchor=repo,
             )
             if os.name == "posix":
                 self.assertEqual(stat.S_IMODE(alice_profile.stat().st_mode), 0o600)
@@ -257,27 +289,36 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
                     stat.S_IMODE(alice_profile.parent.stat().st_mode), 0o700
                 )
 
-            # Even if a different ambient OPENAI_API_KEY exists, dotenv binding does not shadow.
-            alice_resolver = better_env.Resolver(
-                repo,
-                profile_name="alice",
-                env={"OPENAI_API_KEY": "ambient-should-not-shadow"},
-            )
-            report_a = alice_resolver.doctor(check_git=False)
-            self.assertTrue(report_a.ok)
-            self.assertEqual(alice_resolver.get_string("openai_key"), alice_secret)
-            self.assertEqual(alice_resolver.get_path("base_model"), rel_model)
-            self.assertIsNone(alice_resolver.get_string("optional_note"))
+            # Explicit profile_name must beat inherited BETTER_ENV_PROFILE_FILE,
+            # and doctor(check_git=False) must execute zero subprocesses even with [staging].
+            with mock.patch.object(subprocess, "run") as mock_run:
+                alice_resolver = better_env.Resolver(
+                    repo,
+                    profile_name="alice",
+                    env={
+                        "OPENAI_API_KEY": "ambient-should-not-shadow",
+                        "BETTER_ENV_PROFILE_FILE": str(tmp_path / "wrong-profile.toml"),
+                    },
+                )
+                report_a = alice_resolver.doctor(check_git=False)
+                self.assertTrue(report_a.ok)
+                self.assertEqual(alice_resolver.get_string("openai_key"), alice_secret)
+                self.assertEqual(alice_resolver.get_path("base_model"), rel_model)
+                self.assertEqual(alice_resolver.get_path("eval_file"), eval_path)
+                self.assertIsNone(alice_resolver.get_string("optional_note"))
+                mock_run.assert_not_called()
 
             statuses_a = {d.resource_id: d.status for d in report_a.diagnostics}
             self.assertEqual(statuses_a["optional_note"], "OPTIONAL_MISSING")
             self.assertEqual(statuses_a["retired_old_id"], "BE020")
 
-            # Safe JSON output must never leak Alice's secret.
+            # Neither repr(report_a) nor JSON output may leak secrets or raw host paths.
+            self.assertNotIn(alice_secret, repr(report_a))
             safe_json = json.dumps(report_a.to_safe_dict())
             self.assertNotIn(alice_secret, safe_json)
+            self.assertEqual(report_a.profile_label, ".better-env/profiles/alice.toml")
 
-            # Collaborator B (ambient + mounted path)
+            # Collaborator B: ambient secret + ambient directory path + SLURM --export=NONE failure.
             bob_secret = "sk-bob-global-secret-456"
             bob_profile = repo / ".better-env" / "profiles" / "bob.toml"
             better_env.write_profile_atomic(
@@ -288,62 +329,131 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
                 'strategy = "ambient"\n'
                 'var = "OPENAI_API_KEY"\n\n'
                 "[bindings.base_model]\n"
-                'strategy = "local-path"\n'
-                f'path = "{mnt_model.as_posix()}"\n\n'
+                'strategy = "ambient"\n'
+                'var = "CLUSTER_MODEL_DIR"\n\n'
                 "[bindings.eval_file]\n"
                 'strategy = "local-path"\n'
                 f'path = "{eval_path.as_posix()}"\n',
+                anchor=repo,
             )
             bob_ok = better_env.Resolver(
                 repo,
                 profile_name="bob",
-                env={"OPENAI_API_KEY": bob_secret},
+                env={
+                    "OPENAI_API_KEY": bob_secret,
+                    "CLUSTER_MODEL_DIR": mnt_model.as_posix(),
+                },
             )
             self.assertTrue(bob_ok.doctor(check_git=False).ok)
-            self.assertEqual(bob_ok.get_string("openai_key"), bob_secret)
+            self.assertEqual(bob_ok.get_path("base_model"), mnt_model)
 
-            # Simulate SLURM sbatch --export=NONE stripping ambient variable on compute node.
             bob_slurm_stripped = better_env.Resolver(repo, profile_name="bob", env={})
             slurm_report = bob_slurm_stripped.doctor(check_git=False)
             self.assertFalse(slurm_report.ok)
             statuses_slurm = {d.resource_id: d.status for d in slurm_report.diagnostics}
             self.assertEqual(statuses_slurm["openai_key"], "BE011")
+            self.assertEqual(statuses_slurm["base_model"], "BE011")
 
-    def test_broken_symlink_missing_marker_hash_mismatch_and_symlink_write_guard(
+    def test_missing_marker_symlink_escape_hash_mismatch_and_profile_guards(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             repo = tmp_path / "repo"
             repo.mkdir()
-            self._create_project(repo)
+            payload, _ = self._create_project(repo)
 
-            broken_link = tmp_path / "dangling_model"
-            broken_link.symlink_to(tmp_path / "does_not_exist")
-
-            wrong_file = tmp_path / "wrong_eval.bin"
-            wrong_file.write_bytes(b"corrupted-bytes")
+            # Existing directory missing declared config.json marker -> BE018.
+            empty_model = tmp_path / "empty_model"
+            empty_model.mkdir()
+            eval_ok = tmp_path / "eval.bin"
+            eval_ok.write_bytes(payload)
 
             profile = repo / ".better-env" / "profiles" / "default.toml"
             better_env.write_profile_atomic(
                 profile,
                 "schema_version = 1\n"
                 '[bindings.openai_key]\nstrategy = "ambient"\nvar = "K"\n'
+                f'[bindings.base_model]\nstrategy = "local-path"\npath = "{empty_model.as_posix()}"\n'
+                f'[bindings.eval_file]\nstrategy = "local-path"\npath = "{eval_ok.as_posix()}"\n',
+                anchor=repo,
+            )
+            rep_marker = better_env.Resolver(repo, env={"K": "val"}).doctor(
+                check_git=False
+            )
+            self.assertFalse(rep_marker.ok)
+            self.assertEqual(
+                {d.resource_id: d.status for d in rep_marker.diagnostics}["base_model"],
+                "BE018",
+            )
+
+            # Marker symlink escaping outside bound directory must also fail BE018.
+            external_secret = tmp_path / "outside.json"
+            external_secret.write_text("{}\n", encoding="utf-8")
+            (empty_model / "config.json").symlink_to(external_secret)
+            rep_escape = better_env.Resolver(repo, env={"K": "val"}).doctor(
+                check_git=False
+            )
+            self.assertFalse(rep_escape.ok)
+            self.assertEqual(
+                {d.resource_id: d.status for d in rep_escape.diagnostics}["base_model"],
+                "BE018",
+            )
+
+            # Broken symlink -> BE016, SHA-256 mismatch -> BE019.
+            broken_link = tmp_path / "dangling_model"
+            broken_link.symlink_to(tmp_path / "does_not_exist")
+            wrong_file = tmp_path / "wrong_eval.bin"
+            wrong_file.write_bytes(b"corrupted-bytes")
+            better_env.write_profile_atomic(
+                profile,
+                "schema_version = 1\n"
+                '[bindings.openai_key]\nstrategy = "ambient"\nvar = "K"\n'
                 f'[bindings.base_model]\nstrategy = "local-path"\npath = "{broken_link.as_posix()}"\n'
                 f'[bindings.eval_file]\nstrategy = "local-path"\npath = "{wrong_file.as_posix()}"\n',
+                anchor=repo,
             )
-            rep = better_env.Resolver(repo, env={"K": "val"}).doctor(check_git=False)
-            self.assertFalse(rep.ok)
-            statuses = {d.resource_id: d.status for d in rep.diagnostics}
+            rep_broken = better_env.Resolver(repo, env={"K": "val"}).doctor(
+                check_git=False
+            )
+            self.assertFalse(rep_broken.ok)
+            statuses = {d.resource_id: d.status for d in rep_broken.diagnostics}
             self.assertEqual(statuses["base_model"], "BE016")
             self.assertEqual(statuses["eval_file"], "BE019")
 
-            # Refuse overwriting a symlinked profile destination.
+            # Malformed profile base_dir containing a secret must never echo it in error message.
+            pasted_secret = "sk-pasted-in-wrong-field-999"
+            bad_prof = tmp_path / "bad_profile.toml"
+            bad_prof.write_text(
+                f'schema_version = 1\nbase_dir = "{pasted_secret}"\n[bindings]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(better_env.BetterEnvError) as bad_ctx:
+                better_env.load_profile(bad_prof)
+            self.assertEqual(bad_ctx.exception.code, "BE002")
+            self.assertNotIn(pasted_secret, bad_ctx.exception.message)
+
+            # Refuse overwriting a symlinked profile destination or traversing symlinked parent dir.
             sym_profile = repo / ".better-env" / "profiles" / "sym.toml"
             sym_profile.symlink_to(tmp_path / "target.toml")
-            with self.assertRaises(better_env.BetterEnvError) as ctx:
-                better_env.write_profile_atomic(sym_profile, "schema_version = 1\n")
-            self.assertEqual(ctx.exception.code, "BE002")
+            with self.assertRaises(better_env.BetterEnvError) as sym_ctx:
+                better_env.write_profile_atomic(
+                    sym_profile, "schema_version = 1\n", anchor=repo
+                )
+            self.assertEqual(sym_ctx.exception.code, "BE002")
+
+            alt_repo = tmp_path / "alt_repo"
+            alt_repo.mkdir()
+            outside_dir = tmp_path / "outside_dir"
+            outside_dir.mkdir()
+            (alt_repo / ".better-env").symlink_to(outside_dir)
+            with self.assertRaises(better_env.BetterEnvError) as parent_ctx:
+                better_env.write_profile_atomic(
+                    alt_repo / ".better-env" / "profiles" / "default.toml",
+                    "schema_version = 1\n",
+                    anchor=alt_repo,
+                )
+            self.assertEqual(parent_ctx.exception.code, "BE002")
 
 
 class TestThreeWayCoexistenceFixtures(unittest.TestCase):
@@ -361,7 +471,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            # Create a real local child repo for closed-submodule testing.
             sub_origin = tmp_path / "sub_origin"
             sub_origin.mkdir()
             _git(sub_origin, "init", "-b", "main")
@@ -375,15 +484,12 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             repo.mkdir()
             _git(repo, "init", "-b", "main")
 
-            # 1. Install better-codebase floor (.env* + !.env.example + .agents/scratch/)
-            #    and better-env ignore (.better-env/).
             (repo / ".gitignore").write_text(
                 ".agents/scratch/\n.env\n.env.*\n!.env.example\n.better-env/\n",
                 encoding="utf-8",
             )
             (repo / ".env.example").write_text("OPENAI_API_KEY=\n", encoding="utf-8")
 
-            # 2. Install better-docs with i18n-en-zh, tight AGENTS.md budget, notes, archive seal.
             (repo / "scripts").mkdir()
             shutil.copy2(CHECK_DOCS_SCRIPT, repo / "scripts" / "check-docs.sh")
             (repo / "AGENTS.md").write_text(
@@ -414,7 +520,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Brownfield env migration proposed note with required BD030-BD032 + BD060 companions.
             note_en = (
                 "# Agent Note: Migrate local paths to env-contract\n\n"
                 "Status: proposed\n\n"
@@ -444,14 +549,12 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 note_zh,
             )
 
-            # Opt-in verbatim vendored steady-state skills (exempt from BD060, checked by BD020/BD050).
             for skill_name in ("env-bind", "env-doctor"):
                 shutil.copytree(
                     REPO_ROOT / "skills" / skill_name,
                     repo / ".agents" / "skills" / skill_name,
                 )
 
-            # Add closed submodule.
             _git(
                 repo,
                 "-c",
@@ -474,7 +577,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # 3. Install better-env contract + local profile + tracked .env.example.
             (repo / "env-contract.toml").write_text(
                 "schema_version = 1\n\n"
                 "[resources.openai_key]\n"
@@ -487,7 +589,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "initial 3-way fixture")
 
-            # Verify better-docs check gate exits 0 (BD001-BD070 clean).
             docs_proc = subprocess.run(
                 [str(repo / "scripts" / "check-docs.sh")],
                 cwd=repo,
@@ -501,7 +602,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 msg=f"check-docs.sh failed:\nSTDOUT:\n{docs_proc.stdout}\nSTDERR:\n{docs_proc.stderr}",
             )
 
-            # Create local gitignored binding & dotenv; verify tracked .env.example does NOT trigger BE021.
             (repo / ".env.local").write_text(
                 "OPENAI_API_KEY=sk-fixture-secret\n", encoding="utf-8"
             )
@@ -509,24 +609,23 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 repo / ".better-env" / "profiles" / "default.toml",
                 "schema_version = 1\n"
                 '[bindings.openai_key]\nstrategy = "dotenv"\nfile = ".env.local"\nkey = "OPENAI_API_KEY"\n',
+                anchor=repo,
             )
             rep_ok = better_env.Resolver(repo).doctor(check_git=True)
             self.assertTrue(rep_ok.ok, msg=rep_ok.diagnostics)
 
-            # Force-tracking .env.local must immediately fail BE021.
+            # Force-tracking .env.local must fail BE021.
             _git(repo, "add", "-f", ".env.local")
             rep_tracked = better_env.Resolver(repo).doctor(check_git=True)
             self.assertFalse(rep_tracked.ok)
-            codes = [d.status for d in rep_tracked.diagnostics]
-            self.assertIn("BE021", codes)
+            self.assertIn("BE021", [d.status for d in rep_tracked.diagnostics])
 
-    def test_cli_validate_and_doctor_redaction_and_reverse_install_order(self) -> None:
+    def test_cli_redaction_missing_git_and_reverse_install_order(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "reverse_repo"
             repo.mkdir()
             _git(repo, "init", "-b", "main")
 
-            # 1. Install better-env first.
             (repo / ".gitignore").write_text(
                 ".agents/scratch/\n.better-env/\n.env.local\n",
                 encoding="utf-8",
@@ -548,9 +647,9 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
                 repo / ".better-env" / "profiles" / "default.toml",
                 "schema_version = 1\n"
                 '[bindings.api_token]\nstrategy = "dotenv"\nfile = ".env.local"\nkey = "API_TOKEN"\n',
+                anchor=repo,
             )
 
-            # 2. Install better-docs second, preserving env-contract.toml pointer in AGENTS.md.
             (repo / "scripts").mkdir()
             shutil.copy2(CHECK_DOCS_SCRIPT, repo / "scripts" / "check-docs.sh")
             (repo / "AGENTS.md").write_text(
@@ -579,7 +678,6 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "reverse order fixture")
 
-            # Verify CLI validate-contract, CLI doctor --json, and check-docs.sh all exit 0.
             py_cli = str(REPO_ROOT / "reference" / "python" / "better_env.py")
             val_proc = subprocess.run(
                 [sys.executable, py_cli, "validate-contract", "--repo-root", str(repo)],
@@ -600,6 +698,13 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             self.assertNotIn(secret_value, doc_proc.stderr)
             payload = json.loads(doc_proc.stdout)
             self.assertTrue(payload["ok"])
+
+            # Missing git binary in minimal container must not raise FileNotFoundError.
+            with mock.patch.object(
+                subprocess, "run", side_effect=FileNotFoundError("git")
+            ):
+                rep_no_git_bin = better_env.Resolver(repo).doctor(check_git=True)
+                self.assertTrue(rep_no_git_bin.ok)
 
             docs_proc = subprocess.run(
                 [str(repo / "scripts" / "check-docs.sh")],
