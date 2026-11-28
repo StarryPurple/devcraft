@@ -1,0 +1,21 @@
+# Machine-local profile (gitignored under .better-env/profiles/<name>.toml).
+# Select via BETTER_ENV_PROFILE=<name> or --profile <name> (default: "default").
+schema_version = 1
+base_dir = "repo"
+
+[bindings.openai_api_key]
+# Collaborator A: dotenv file; Collaborator B: strategy = "ambient", var = "OPENAI_API_KEY"
+strategy = "dotenv"
+file = ".env.local"
+key = "OPENAI_API_KEY"
+
+[bindings.base_model]
+# Collaborator C: "models/example"; Collaborator D: "/mnt/shared/models/example"
+strategy = "local-path"
+path = "/mnt/shared/models/example-model"
+
+# Optional local-only provenance metadata written by env-bind for re-syncing.
+# Runtime resolution and env-doctor ignore [staging] completely.
+# [staging.base_model]
+# source_kind = "https-mirror"
+# note = "Synced manually from lab mirror"

@@ -1,0 +1,3 @@
+# better-env local state and secrets (never commit)
+.better-env/
+.env.local
