@@ -14,7 +14,6 @@ Read [references/migration-protocol.md](references/migration-protocol.md) before
 - **Allowed writes**: `env-contract.toml` (or `env-contract.json`), the repository's single owning consumption module, refactored call sites replacing scattered env reads and hardcoded paths, additive `.gitignore` entries, and canonical `AGENTS.md` pointers.
 - **Forbidden writes**: never write or overwrite collaborator profiles under `.better-env/profiles/` or `.env.local` (delegate local binding to `env-bind`). Never edit `.agents/notes/archived/`, concluded `.agents/records/`, vendored trees, or `shared`/`external` submodules.
 - **Plan gate for broad brownfield migrations**: require an approved `env-init` migration plan before refactoring multiple modules across a brownfield codebase.
-- **No sibling suggestions**: `env-evolve` never suggests installing `better-docs` or `better-codebase`.
 
 ## Workflows
 
@@ -23,7 +22,7 @@ Read [references/migration-protocol.md](references/migration-protocol.md) before
 1. Confirm the resource's logical ID, `type` (`string | file | directory`), `required`, `sensitive`, optional `role`, `consumer_key`, bounded validation (`markers`, optional `sha256`), and non-sensitive public provenance (`description`, `upstream`, `revision`). Reject private hostnames, URL credentials, or personal paths.
 2. Update `env-contract.toml` and expose the resource through the repository's single owning consumer module (never adding scattered `os.environ` or hardcoded path reads).
 3. If `symlink_path` is added, verify it stays inside repo root, does not enter `.agents/notes/` or `.agents/records/`, does not conflict with a tracked file, and is added to `.gitignore`.
-4. Run contract schema validation, the repository's native formatter/linter/tests, and `./scripts/check-docs.sh` (when present).
+4. Run contract schema validation, the owning module's invariant unit tests, and the host repo's documented verification entrypoint (or report uncovered checks if none exists).
 5. Remind collaborators to run `env-bind` after pulling to bind the new resource locally.
 
 ### Mode B — Retire a shared resource
@@ -36,9 +35,9 @@ Read [references/migration-protocol.md](references/migration-protocol.md) before
 
 Follow [references/migration-protocol.md](references/migration-protocol.md):
 
-1. Verify the approved `env-init` plan matches current `HEAD` (or re-verify touched files if `HEAD` moved) and confirm the working tree is clean.
-2. Land the shared contract (`env-contract.toml`), additive `.gitignore` entries, and the single owning consumer module first.
+1. Verify the approved `env-init` plan matches current `HEAD` (or re-verify touched files if `HEAD` moved) and confirm the working tree is clean (exempting the plan file itself).
+2. Land the shared contract (`env-contract.toml`), idempotent `.gitignore` entries (verified via `git check-ignore`), and the minimal language-native owning consumer module (plus its invariant unit tests) first.
 3. Migrate scattered env reads and hardcoded local paths incrementally in small, testable batches without altering unrelated business logic.
-4. Update canonical `AGENTS.md` (never the `CLAUDE.md` symlink) additively with a 1–3 line pointer, preserving `better-docs` and `better-codebase` sections verbatim and keeping gitignored paths in backticks.
-5. Run the repository's native format/lint/test suite, contract schema check, and `./scripts/check-docs.sh` (when present). If the migration plan lived under `.agents/notes/proposed/`, remind the user (or update per `better-docs` lifecycle rules if requested) to transition or archive the note once landed.
+4. Update canonical `AGENTS.md` (never the `CLAUDE.md` symlink) via an **idempotent scoped update** (1–3 lines), preserving all unrelated host sections verbatim and keeping gitignored paths in backticks.
+5. Run contract validation, the repository's native format/lint/test suite, and the host repo's documented verification entrypoint (or report uncovered checks if none exists). Clean up ephemeral `.agents/scratch/env-migration.md` (or update a user-chosen tracked plan per host `AGENTS.md` rules).
 6. Instruct the user to run `env-bind` and `env-doctor` to verify their local profile against the migrated code.

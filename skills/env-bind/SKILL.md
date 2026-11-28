@@ -12,8 +12,7 @@ Read [references/staging-safety.md](references/staging-safety.md) before probing
 ## Scope and write authority
 
 - **Allowed writes**: gitignored local profile under `.better-env/profiles/<name>.toml` (or `.json` in JSON-mode repos), collaborator-chosen local cache directories outside Git tracking, and opt-in gitignored workspace symlinks declared in `env-contract.toml`.
-- **Forbidden writes**: never edit `env-contract.toml`, `AGENTS.md`, application source code, `docs-check.conf`, or tracked files during `env-bind` (route contract edits to `env-evolve`). Never write inside `.agents/notes/`, `.agents/records/`, or submodule trees.
-- **No sibling suggestions**: `env-bind` is a steady-state skill and never suggests installing `better-docs` or `better-codebase`.
+- **Forbidden writes**: never edit `env-contract.toml`, `AGENTS.md`, application source code, or any other tracked files during `env-bind` (route contract edits to `env-evolve`). Never write inside immutable archive directories or submodule trees.
 
 ## Workflow
 

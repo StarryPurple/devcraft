@@ -16,18 +16,11 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-try:
-    import tomllib  # type: ignore[import-not-found]
-except ModuleNotFoundError:  # pragma: no cover - Python < 3.11 fallback
-    try:
-        import tomli as tomllib  # type: ignore[import-not-found,no-redef]
-    except ModuleNotFoundError:
-        tomllib = None  # type: ignore[assignment]
 
 SCHEMA_VERSION = 1
 RESOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -215,11 +208,6 @@ def _load_structured_file(path: Path) -> dict[str, Any]:
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise BetterEnvError("BE002", f"invalid JSON in {path.name}") from exc
     elif suffix == ".toml":
-        if tomllib is None:
-            raise BetterEnvError(
-                "BE002",
-                "TOML parser unavailable (requires Python 3.11+ tomllib or tomli, or use .json)",
-            )
         try:
             data = tomllib.loads(raw_bytes.decode("utf-8"))
         except Exception as exc:

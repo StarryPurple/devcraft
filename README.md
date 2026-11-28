@@ -2,6 +2,11 @@
 
 Portable local-resource governance for collaborative AI-assisted and research repositories: four cross-agent skills, a versioned contract and two-phase resolution spec, reusable templates, and a zero-dependency Python 3.11+ reference resolver and doctor.
 
+## When to use / When to skip
+
+- **Use when**: the repository has machine-local resource differences (laptop vs. lab server vs. SLURM/containers), large local datasets or model weights, or multi-collaborator secret/env bindings.
+- **Skip when**: the repository is a pure library, CLI tool, or docs repo with no local-only assets/secrets, a one-off local script, or a simple app where 1–2 standard env vars documented in `.env.example` already suffice.
+
 ## What this repo ships
 
 - **`skills/`**: Four portable Agent Skills (`.agents/skills/` standard) separated by write authority:
@@ -10,8 +15,8 @@ Portable local-resource governance for collaborative AI-assisted and research re
   - `env-doctor`: Read-only pre-flight check sharing exact resolver semantics with runtime code; runnable on laptops, SLURM compute allocations, and containers with status-only output (zero secret values).
   - `env-evolve`: Approved shared contract additions, retirements, and brownfield migration of scattered environment reads and hardcoded paths onto the project's single owning consumption surface.
 - **`docs/`**: Canonical resource contract and two-phase specification ([docs/contract-spec.md](docs/contract-spec.md)), three-way coexistence contract with `better-docs` and `better-codebase` ([docs/coexistence.md](docs/coexistence.md)), and documentation rules ([docs/AGENTS.md](docs/AGENTS.md)).
-- **`templates/`**: Starter `env-contract.toml.tmpl`, `local-profile.toml.tmpl`, and additive `.gitignore` snippet.
-- **`reference/python/`**: Zero-dependency Python 3.11+ reference resolver and CLI doctor (`better_env.py`, with JSON parity fallback) plus conformance and install-order coexistence tests (`test_better_env.py`).
+- **`templates/`**: Starter `env-contract.toml.tmpl`, `local-profile.toml.tmpl`, `gitignore-snippet.txt`, and `minimal-resolver-example.py` for agent-tailored native implementations.
+- **`reference/python/`**: Zero-dependency Python 3.11+ reference implementation and conformance oracle (`better_env.py`, with JSON parity fallback) plus conformance tests (`test_better_env.py`). Target repositories build minimal native consumers adapted to their own language and runtime version rather than copying the full reference verbatim.
 
 ## Quick start
 
@@ -28,11 +33,8 @@ git clone git@github.com:StarryPurple/better-env.git "$HOME/.local/share/better-
 2. **Link the four skills globally**, then open a new agent session:
 
 ```sh
-KIT="$HOME/.local/share/better-env"
-mkdir -p "$HOME/.agents/skills"
-for s in env-init env-bind env-doctor env-evolve; do
-  ln -sfn "$KIT/skills/$s" "$HOME/.agents/skills/$s"
-done
+"$HOME/.local/share/better-env/install.sh"
+# Options: --mode dev (link current checkout), --claude, --codex, --uninstall
 ```
 
 3. **Use inside a target repository**:

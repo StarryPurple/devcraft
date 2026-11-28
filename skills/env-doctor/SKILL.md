@@ -15,7 +15,6 @@ Read [references/status-codes.md](references/status-codes.md) for the canonical 
 - **Single-resolver parity**: invoke the repository's configured headless doctor/resolver entrypoint whenever one exists rather than writing an ad-hoc shell check.
 - **Zero secret leakage**: report only `resource_id`, `strategy`, `status_code`, and safe non-secret hints (e.g., missing marker filename or dotenv line number). Never print secret values, dotenv line excerpts, or `~/.ssh/config` contents.
 - **No network or arbitrary execution**: never fetch mirrors, invoke `ssh`, or execute `custom-cmd` hooks during `env-doctor`.
-- **No sibling suggestions**: `env-doctor` is a steady-state skill and never suggests installing `better-docs` or `better-codebase`.
 
 ## Workflow
 

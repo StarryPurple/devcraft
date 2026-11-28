@@ -146,3 +146,26 @@ The baseline resolver parses dotenv files strictly as **static data** (never `so
 | `BE020` | warning | Stale binding in local profile refers to a resource ID absent from `env-contract.toml`. |
 | `BE021` | error | Git hygiene failure: reserved local state (`.better-env/`, bound dotenv file, or workspace symlink) is tracked in Git index or not ignored by repo `.gitignore`. |
 | `BE022` | error | Opt-in workspace symlink target escapes repo root, enters `.agents/notes/` or `.agents/records/`, or conflicts with a tracked regular file. |
+
+---
+
+## Implementation tiers, non-negotiable invariants, and test vectors
+
+Target repositories are **not** required to copy the full Python reference implementation verbatim. A repository should implement a small, idiomatic resolver in its own language and runtime version (e.g., adapting `templates/minimal-resolver-example.py` or a TypeScript/Go/Rust/Bash equivalent) covering only the contract features it actually uses.
+
+### Core non-negotiable invariants (every implementation)
+1. **Pure, read-only runtime & doctor parity**: importing, resolving, and running doctor perform zero network I/O, SSH, shell `eval`, or profile writes; runtime code and doctor invoke the same resolver entrypoint.
+2. **Secret non-leakage**: diagnostic output, structured reports, and exception messages emit allowlisted fields only—never raw secret values or dotenv line text.
+3. **Fail-closed on unsupported features**: omitting optional modules (`dotenv`, JSON fallback, `sha256` verification, `symlink_path`) is encouraged, but encountering an unsupported strategy or contract field must fail explicitly (`BE002`), never silently ignore it.
+4. **Optional-missing vs. invalid-config**: an unbound `required = false` resource resolves to `OPTIONAL_MISSING`; a bound optional resource with a missing path, wrong type, missing marker, or invalid config still fails with its `BE0xx` error (never silently swallowed as `None`).
+5. **Explicit path base**: relative `local-path` and `dotenv` paths resolve against `repo` root (default) or `profile` directory, never arbitrary `cwd`.
+
+### Minimum behavioral test vectors (language-agnostic)
+Every repo-native implementation should ship unit tests asserting these fixed outcomes:
+1. Unbound `required = true` resource → fails `BE010`.
+2. Unbound `required = false` resource → passes `OPTIONAL_MISSING`.
+3. Bound `required = false` resource pointing to a nonexistent path → fails `BE015` (not `OPTIONAL_MISSING`).
+4. Bound `sensitive = true` resource failing validation (or passing doctor) → diagnostic stdout/stderr/exception contains zero substring of the synthetic secret value.
+5. Unsupported strategy or unknown contract field → fails `BE002` (fail-closed).
+6. Bound `directory` resource missing a declared `markers` entry → fails `BE018`; wrong filesystem type (file vs. directory) → fails `BE017`.
+7. *(If `dotenv` is enabled)* `dotenv` file containing `export KEY="a=b # literal"` parses literally as data without shell expansion, and ambient env does not silently shadow an explicit `dotenv` binding.

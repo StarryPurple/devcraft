@@ -9,10 +9,9 @@
 
 Best for Python, TypeScript, Go, or Rust repositories without an existing config framework.
 
-- **How it works**: place one thin owning module (e.g., `src/<pkg>/env.py`, adapting `reference/python/better_env.py` or a language-native equivalent) that loads `env-contract.toml` + `.better-env/profiles/<profile>.toml` (via `BETTER_ENV_PROFILE`, default `default`) and exposes typed accessors (`get_string`, `get_path`).
-- **Dotenv parity**: uses the single documented data-only dotenv parser (never shell `source`).
-- **Headless / SLURM parity**: exposes a CLI doctor entrypoint (`python -m <pkg>.env doctor --profile "$BETTER_ENV_PROFILE"`) runnable at the top of `sbatch` jobs and container entrypoints.
-- **`better-codebase` synergy**: directly satisfies quality-model restriction #2 and passes native formatter/linter/boundary checks.
+- **How it works**: place one minimal owning module (e.g., `src/<pkg>/env.py`, starting additively from `templates/minimal-resolver-example.py` or a language-native equivalent in TypeScript/Go/Rust/Bash) tailored to the repository's pinned runtime version, linter rules, and active contract features (failing closed on unsupported strategies or fields). Do not blindly copy the full 1,500-line reference oracle when only a subset of features is needed.
+- **Dotenv parity**: if `dotenv` bindings are enabled, use a single data-only dotenv parser (never shell `source`); omit dotenv parsing if unused and reject `strategy = "dotenv"` explicitly.
+- **Headless / SLURM parity**: expose a CLI doctor entrypoint from the same module (e.g., `python -m <pkg>.env doctor`) runnable at the top of `sbatch` jobs and container entrypoints.
 
 ## Pattern B — Existing framework overlay (Hydra, Kedro, `pydantic-settings`)
 
@@ -37,5 +36,5 @@ Best for brownfield repos or third-party evaluation scripts that hardcode relati
 - **How it works**: declare `symlink_path` on `file` or `directory` resources in `env-contract.toml`, add every `symlink_path` to `.gitignore`, and let `env-bind` create/update the symlink pointing to the resolved `local-path`.
 - **Mandatory guardrails**:
   - Opt-in only; document POSIX / Windows Developer Mode caveat clearly.
-  - Reject any `symlink_path` that escapes the repository root, overwrites a tracked regular file, or enters `.agents/notes/` or `.agents/records/` (`better-docs` `BD043` rejects symlinks in archived notes and empirical records).
+  - Reject any `symlink_path` that escapes the repository root, overwrites a tracked regular file, or enters immutable archive/evidence directories (such as `.agents/notes/` or `.agents/records/`).
   - Never use symlinks for secret-bearing files.

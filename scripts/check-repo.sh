@@ -15,13 +15,13 @@ if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,
 fi
 
 echo "==> Python lint & format check (ruff)"
-ruff check reference/python/
-ruff format --check reference/python/
+ruff check reference/python/ templates/minimal-resolver-example.py
+ruff format --check reference/python/ templates/minimal-resolver-example.py
 
-echo "==> Bash syntax, lint, and format check (scripts/check-repo.sh)"
-bash -n scripts/check-repo.sh
-shellcheck scripts/check-repo.sh
-shfmt -i 2 -d scripts/check-repo.sh
+echo "==> Bash syntax, lint, and format check (scripts/check-repo.sh, install.sh)"
+bash -n scripts/check-repo.sh install.sh
+shellcheck scripts/check-repo.sh install.sh
+shfmt -i 2 -ci -d scripts/check-repo.sh install.sh
 
 echo "==> Python conformance & 3-way coexistence suite"
 "$PYTHON_BIN" -m unittest discover -s reference/python -v

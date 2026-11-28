@@ -23,17 +23,16 @@ Use this protocol during `env-init` to lock down required local-only resources, 
 
 ### Round 2 — Code consumption surface (always grilled)
 - **Existing config owner**: if inspection found `Hydra`, `Kedro`, `pydantic-settings`, `direnv`, `mise.toml`, or an existing settings module, propose extending that single owner rather than creating a second config layer.
-- **Consumption pattern**: confirm the primary code interface from [consumption-patterns.md](consumption-patterns.md):
-  1. Single owning loader module in the target language (recommended default; aligns with `better-codebase` quality-model restriction #2).
-  2. Framework-native local config overlay (`Hydra` `conf/local/`, `Kedro` `conf/local/`, `mise`/`direnv`).
-  3. Opt-in gitignored workspace symlinks (POSIX / Windows dev-mode only; useful for legacy scripts that require fixed relative paths—never inside `.agents/notes/` or `.agents/records/`).
+- **Consumption pattern**: confirm the primary code interface from [consumption-patterns.md](consumption-patterns.md) tailored to the target language and runtime version:
+  1. Minimal owning loader module in the target language (recommended default; start from `templates/minimal-resolver-example.py` or a language-native equivalent and include only active features, failing closed on unsupported ones).
+  2. Framework-native local config overlay (`Hydra` `conf/local/`, `Kedro` `conf/local/`, `mise`/`direnv`) when precedence matches the contract.
+  3. Opt-in gitignored workspace symlinks (POSIX / Windows dev-mode only; useful for legacy scripts that require fixed relative paths—never inside immutable archive directories).
 - **Single-resolver parity**: confirm that runtime code and `env-doctor` invoke the same resolver semantics (including dotenv parser semantics if `.env` files are supported).
 
-### Round 3 — Workload context, hooks, and coexistence (conditional)
-- **Execution contexts**: confirm whether workloads run on laptops, shared NFS lab servers, SLURM (`sbatch`/`srun`), or containers (Docker/Apptainer), and whether to install a standalone headless resolver/doctor script in the repo.
-- **Static checks in hooks/CI (separate approval)**: offer optional static checks (contract schema validation, reserved local-path tracking guard) for an existing hook runner or CI workflow. Never propose wiring machine-local `env-doctor` into pre-commit, CI, or `docs-check.conf`.
+### Round 3 — Workload context, hooks, and placement (conditional)
+- **Execution contexts**: confirm whether workloads run on laptops, shared NFS lab servers, SLURM (`sbatch`/`srun`), or containers (Docker/Apptainer), and expose the headless doctor command from the owning module.
+- **Static checks in hooks/CI (separate approval)**: offer optional static checks (contract schema validation, reserved local-path tracking guard) for an existing hook runner or CI workflow. Never propose wiring machine-local `env-doctor` into generic pre-commit or CI.
 - **Skill placement**: default to global `~/.agents/skills/`; confirm only if collaborators need opt-in verbatim vendoring of steady-state `env-bind` and `env-doctor`.
-- **Sibling kits (conditional)**: if `better-docs` or `better-codebase` is absent and the repo is eligible, emit at most one concise, non-blocking suggestion per absent sibling; do not re-ask if declined.
 
 ## Exit criterion
 

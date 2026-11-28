@@ -14,7 +14,7 @@ Execute in small, independently verifiable batches:
 
 1. **Batch 1 — Shared contract and ignore floor**:
    - Write the selected contract file (`env-contract.toml` or `env-contract.json`; zero raw secrets, zero private hostnames/paths).
-   - Append `.better-env/` and `.env.local` (plus any approved `symlink_path` entries) to `.gitignore` additively, preserving `.env*`, `!.env.example`, and `.agents/scratch/`.
+   - Update `.gitignore` idempotently with `.better-env/` and `.env.local` (plus any approved `symlink_path` entries), preserving existing ignore rules and negations (such as `!.env*.example`); verify with `git check-ignore` and `git ls-files`.
    - If the plan approved verbatim vendoring of steady-state skills (`env-bind`, `env-doctor`), copy their complete directories (`SKILL.md` plus `references/`) into `.agents/skills/` and verify links.
    - Validate the contract schema cleanly before touching application code.
 2. **Batch 2 — Single owning consumption surface**:
@@ -25,8 +25,8 @@ Execute in small, independently verifiable batches:
    - Preserve public CLI flags and backward-compatible environment variable names where the migration plan marks them as compatibility contracts.
    - Do not rewrite test fixtures or documentation examples that intentionally use synthetic paths.
 4. **Batch 4 — Standing instructions and verification**:
-   - Edit canonical `AGENTS.md` (not `CLAUDE.md`) additively with a concise 1–3 line pointer to the selected contract filename (`[env-contract.toml](env-contract.toml)` or `[env-contract.json](env-contract.json)`) and the doctor command.
-   - Run the repository's native formatter, linter, typechecker, unit tests, and `./scripts/check-docs.sh` (if present). Confirm zero regressions (`BD010`, `BD020`, `BD050`, native lint/test checks).
+   - Update canonical `AGENTS.md` (not `CLAUDE.md`) via an idempotent scoped update with a concise 1–3 line pointer to the selected contract filename (`[env-contract.toml](env-contract.toml)` or `[env-contract.json](env-contract.json)`) and the doctor command.
+   - Run the repository's native formatter, linter, typechecker, unit tests, and the host repo's documented verification entrypoint (or report uncovered checks if none exists). Confirm zero regressions.
 
 ## Stop conditions
 
