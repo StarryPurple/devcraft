@@ -14,6 +14,7 @@ Read [references/migration-protocol.md](references/migration-protocol.md) before
 - **Allowed writes**: `env-contract.toml` (or `env-contract.json`), the repository's single owning consumption module, refactored call sites replacing scattered env reads and hardcoded paths, additive `.gitignore` entries, and canonical `AGENTS.md` pointers.
 - **Forbidden writes**: never write or overwrite collaborator profiles under `.better-env/profiles/` or `.env.local` (delegate local binding to `env-bind`). Never edit `.agents/notes/archived/`, concluded `.agents/records/`, vendored trees, or `shared`/`external` submodules.
 - **Plan gate for broad brownfield migrations**: require an approved `env-init` migration plan before refactoring multiple modules across a brownfield codebase.
+- **Full pillar removal**: `env-evolve` retires individual resources inside an active contract; to detach `better-env` completely from a repository, route to `devcraft-reconcile` (`offboard`).
 
 ## Workflows
 

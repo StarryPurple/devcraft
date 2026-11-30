@@ -41,6 +41,7 @@ Inspect the target root without modifying files:
 Before grilling or scaffolding, judge whether adding `better-docs` brings net value over existing repo tooling:
 
 - **Recommend `Skip`**: if a single `README.md` covers the repository, the folder is a disposable script/prototype, or an equivalent maintained documentation gate already covers the repo's needs. State the reason clearly and **stop without writing files** unless the user explicitly chooses to proceed.
+- **Downgrade or Offboard**: if `better-docs` is already installed and the user wants to trim ceremony or detach it completely, route to `devcraft-reconcile` (`downgrade` / `offboard`) rather than deleting files ad hoc.
 - **Recommend `Apply`**: propose a concrete preset (**Lean** for lightweight link/hygiene + `AGENTS.md`/`docs/AGENTS.md`; **Strict** for multi-session repos needing notes, budgets, or archive seals) and proceed to discovery.
 
 ### 2. Conditional discovery grill

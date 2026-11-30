@@ -40,6 +40,7 @@ Inspect the target repository without mutating files or reading raw secret value
 Before grilling or scaffolding, evaluate whether adding `better-env` adds net value over existing repo conventions:
 
 - **Recommend `Skip`**: if the repository is a pure library, CLI tool, or docs repo with zero local-only assets or secrets, a one-off local script, or a simple app where 1–2 standard env vars in `.env.example` already suffice. State the reason clearly and **stop without writing files** unless the user explicitly chooses to proceed.
+- **Offboard**: if `better-env` is already installed on a repository that no longer needs it (e.g., a pure library), route to `devcraft-reconcile` (`offboard`) rather than deleting files ad hoc.
 - **Recommend `Apply`**: propose a concrete default contract and minimal native consumer tailored to the repo's language, runtime version, and active resources.
 
 ### 2. Conditional discovery grill

@@ -135,6 +135,18 @@ class TestDevcraftInterop(unittest.TestCase):
                 self.assertTrue((target_dir / "env-init" / "SKILL.md").is_file())
                 self.assertTrue((target_dir / "devcraft-audit" / "SKILL.md").is_file())
                 self.assertTrue((target_dir / "devcraft-reconcile" / "SKILL.md").is_file())
+                offboard_ref = (
+                    target_dir / "devcraft-reconcile" / "references" / "offboard-checklists.md"
+                )
+                self.assertTrue(offboard_ref.is_file())
+                offboard_text = offboard_ref.read_text(encoding="utf-8")
+                for section in (
+                    "Offboarding `better-env`",
+                    "Offboarding `better-docs`",
+                    "Offboarding `better-codebase`",
+                    "Full Repository Offboard",
+                ):
+                    self.assertIn(section, offboard_text)
 
             proto_dir = fake_home / ".config" / "devcraft" / "protocols"
             self.assertTrue((proto_dir / "collaboration" / "adversarial-review.md").is_file())
