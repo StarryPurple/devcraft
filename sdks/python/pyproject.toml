@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "better-env"
-version = "0.2.0"
+version = "0.1.0"
 description = "Zero-dependency local-resource contract validator and deterministic resolver from better-harness"
 readme = "README.md"
 requires-python = ">=3.11"

@@ -18,9 +18,9 @@ Reconcile a repository from its current governance wiring to an explicitly user-
 ## Operation Checklists
 
 ### A. `migrate` (Replace Vendored Copies with `better-harness`)
-1. Confirm target `better-harness` release tag or full commit SHA with the user.
+1. Confirm target `better-harness` commit SHA with the user.
 2. **Docs & Bash gates**: replace vendored `scripts/check-docs.sh` / `scripts/check-bash.sh` with `.pre-commit-config.yaml` remote hooks (referencing `better-harness` `gates/*.sh`) and/or documented local CLI commands (verify offline/CI execution path).
-3. **Python `better-env` SDK**: add `better-env @ git+https://github.com/StarryPurple/better-harness.git@<tag-or-sha>#subdirectory=sdks/python` to `pyproject.toml`, verify installation in each target virtualenv, replace the copied 700-line `src/<pkg>/env.py` with a thin re-export adapter (preserving existing `python -m <pkg>.env` CLI and public symbols), and verify shell launchers accept explicit interpreter paths before `exec`.
+3. **Python `better-env` SDK**: add `better-env @ git+https://github.com/StarryPurple/better-harness.git@<commit-sha>#subdirectory=sdks/python` to `pyproject.toml`, verify installation in each target virtualenv, replace the copied 700-line `src/<pkg>/env.py` with a thin re-export adapter (preserving existing `python -m <pkg>.env` CLI and public symbols), and verify shell launchers accept explicit interpreter paths before `exec`.
 4. Run all remaining repo checks and tests; confirm zero regressions.
 
 ### B. `downgrade` (Reduce Ceremony)

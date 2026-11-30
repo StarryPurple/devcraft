@@ -38,7 +38,7 @@ from ._core import (
     write_profile_atomic,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.1.0"
 
 __all__ = [
     "ALLOWED_BASE_DIRS",

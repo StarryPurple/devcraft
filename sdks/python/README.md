@@ -5,7 +5,7 @@ Zero-dependency Python 3.11+ implementation of the `better-env` local-resource c
 ## Install
 
 ```bash
-pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@v0.2.0#subdirectory=sdks/python"
+pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@<commit-sha>#subdirectory=sdks/python"
 ```
 
 ## CLI Usage

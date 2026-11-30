@@ -1,6 +1,6 @@
 # better-harness
 
-Language-agnostic repository governance harness, Python `better-env` SDK, and provider-agnostic agent collaboration protocols—unifying `better-docs`, `better-codebase`, and `better-env` under a single lockstep release (`v0.2.0`).
+Language-agnostic engineering harness and provider-agnostic agent protocols—unifying `better-docs`, `better-codebase`, `better-env`, and extensible collaboration rules in one repository.
 
 ## Architecture Overview
 
@@ -8,7 +8,7 @@ Language-agnostic repository governance harness, Python `better-env` SDK, and pr
 | :--- | :--- | :--- |
 | **Deterministic Gates** | `gates/` | Standalone CLI & `.pre-commit-hooks.yaml` script hooks: `check-docs.sh`, `check-bash.sh`, `check-env.sh` |
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
-| **Language SDKs** | `sdks/python/` | Zero-dependency Python 3.11+ `better-env` package (`#subdirectory=sdks/python`, lockstep version) |
+| **Language SDKs** | `sdks/python/` | Zero-dependency Python 3.11+ `better-env` package (`#subdirectory=sdks/python`) |
 | **Templates** | `templates/{docs,codebase,env}/` | Composable starter contracts and dotfiles grouped by pillar |
 | **Agent Skills** | `skills/{docs,codebase,env,harness}/` | 13 pillar skills + `harness-audit` and `harness-reconcile` (flattened on install) |
 | **Soft Protocols** | `protocols/` | Provider-agnostic human-reporting and cross-model collaboration standards (ready for `herdr` and multi-provider runners) |
@@ -30,7 +30,7 @@ Shared assets are synced to `${BETTER_HARNESS_HOME:-$HOME/.local/share/better-ha
 ```yaml
 repos:
   - repo: https://github.com/StarryPurple/better-harness
-    rev: v0.2.0
+    rev: <commit-sha>
     hooks:
       - id: better-docs-check
       - id: better-bash-check
@@ -42,7 +42,7 @@ All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-
 ### 3. Consume `better-env` in Python 3.11+ Repositories
 
 ```bash
-pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@v0.2.0#subdirectory=sdks/python"
+pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@<commit-sha>#subdirectory=sdks/python"
 ```
 
 ## Verify This Repository

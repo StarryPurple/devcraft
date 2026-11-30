@@ -265,7 +265,7 @@ class TestBetterHarnessInterop(unittest.TestCase):
             (repo / "docs").mkdir()
             (repo / "docs" / "AGENTS.md").write_text("# Docs\n\nSingle tier.\n", encoding="utf-8")
             (repo / "docs-check.conf").write_text(
-                "kit_version=0.2.0\nlanguage_mode=single-en\nlanguage_primary=en\n"
+                "kit_version=0.1.0\nlanguage_mode=single-en\nlanguage_primary=en\n"
                 "feature_notes=false\nfeature_archive_seal=false\nfeature_budgets=true\n"
                 "budget=AGENTS.md:80\n",
                 encoding="utf-8",
