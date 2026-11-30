@@ -9,9 +9,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib  # type: ignore[import-not-found]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SDK_SRC = REPO_ROOT / "sdks" / "python" / "src"
@@ -388,7 +392,8 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotIn(secret_val, res_sec.stdout)
             self.assertNotIn(secret_val, res_sec.stderr)
 
-            # Bound optional path pointing to a missing directory must fail closed with BE015.
+            # Bound optional path pointing to a missing directory must fail closed with BE015
+            # in BOTH single-resource runtime resolution and doctor() (single-resolver parity).
             missing_dir = Path(tmp) / "does-not-exist"
             better_env.write_profile_atomic(
                 repo / ".better-env" / "profiles" / "default.toml",
@@ -398,6 +403,18 @@ class TestDevcraftInterop(unittest.TestCase):
             with self.assertRaises(better_env.BetterEnvError) as missing_ctx:
                 better_env.optional_path("dataset_root", repo_root=repo)
             self.assertEqual(missing_ctx.exception.code, "BE015")
+            doc_missing = better_env.Resolver(repo).doctor(check_git=False)
+            self.assertFalse(doc_missing.ok)
+            self.assertTrue(
+                any(
+                    d.resource_id == "dataset_root" and d.status == "BE015"
+                    for d in doc_missing.diagnostics
+                ),
+                msg=doc_missing.diagnostics,
+            )
+
+            # repo_main defaults --repo-root to the bound repo root.
+            self.assertEqual(better_env.repo_main(repo, ["validate-contract", "--no-git"]), 0)
 
             # validate-contract accepts --no-git cleanly.
             val_nogit = subprocess.run(

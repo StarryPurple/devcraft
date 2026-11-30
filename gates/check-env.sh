@@ -21,6 +21,8 @@ if [[ -z "$PYTHON_BIN" ]]; then
     PYTHON_BIN="python3.11"
   elif command -v python3 >/dev/null 2>&1 && python3 -c 'import sys, tomli; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
     PYTHON_BIN="python3"
+  elif command -v python3.10 >/dev/null 2>&1 && python3.10 -c 'import tomli' >/dev/null 2>&1; then
+    PYTHON_BIN="python3.10"
   else
     echo "check-env.sh: Python 3.11+ (or Python 3.10 with tomli) is required to run better-env (set BETTER_ENV_PYTHON to override)" >&2
     exit 2

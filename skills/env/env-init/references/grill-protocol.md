@@ -24,10 +24,10 @@ Use this protocol during `env-init` to lock down required local-only resources, 
 ### Round 2 — Code consumption surface (always grilled)
 - **Existing config owner**: if inspection found `Hydra`, `Kedro`, `pydantic-settings`, `direnv`, `mise.toml`, or an existing settings module, propose extending that single owner rather than creating a second config layer.
 - **Consumption pattern**: confirm the primary code interface from [consumption-patterns.md](consumption-patterns.md) tailored to the target language and runtime version:
-  1. For Python 3.11+ repos: install the zero-dependency `better-env` SDK (`#subdirectory=sdks/python`) with a thin repo adapter (preferred over copying 700+ lines of resolver code); for non-Python or older-Python repos: build a minimal owning loader starting from `$DEVCRAFT_HOME/templates/env/minimal-resolver-example.py` (or a language-native equivalent).
+  1. For Python 3.10+ repos: install the `better-env` SDK (`#subdirectory=sdks/python`; zero dependencies on Python 3.11+, `tomli` backport on 3.10) with a thin repo adapter (preferred over copying 700+ lines of resolver code); for non-Python or pre-3.10 repos: build a minimal owning loader starting from `$DEVCRAFT_HOME/templates/env/minimal-resolver-example.py` (or a language-native equivalent).
   2. Framework-native local config overlay (`Hydra` `conf/local/`, `Kedro` `conf/local/`, `mise`/`direnv`) when precedence matches the contract.
   3. Opt-in gitignored workspace symlinks (POSIX / Windows dev-mode only; useful for legacy scripts that require fixed relative paths—never inside immutable archive directories).
-- **Bootstrap boundary**: shell launchers that select a target Python virtualenv must accept an explicit interpreter path (e.g., via job spec or env var) and `exec` directly before invoking a Python 3.11+ resolver inside that environment.
+- **Bootstrap boundary**: shell launchers that select a target Python virtualenv must accept an explicit interpreter path (e.g., via job spec or env var) and `exec` directly before invoking `check-env.sh resolve` or a Python resolver inside that environment.
 - **External tooling**: follow `$DEVCRAFT_HOME/docs/tooling-grill.md` before wiring hook runners or optional scanners.
 - **Single-resolver parity**: confirm that runtime code and `env-doctor` invoke the same resolver semantics (including dotenv parser semantics if `.env` files are supported).
 

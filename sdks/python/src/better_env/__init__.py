@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 from ._core import (
@@ -72,6 +74,7 @@ __all__ = [
     "main",
     "optional_path",
     "parse_dotenv",
+    "repo_main",
     "require_path",
     "resolve_profile_path",
     "write_profile_atomic",
@@ -117,3 +120,21 @@ def optional_path(
         profile_file=Path(profile_file) if profile_file is not None else None,
     )
     return resolver.get_path(resource_id, verify_hash=verify_hash)
+
+
+def repo_main(repo_root: str | Path, argv: list[str] | None = None) -> int:
+    """Run better-env CLI defaulting --repo-root to repo_root unless overridden."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    has_repo_root = any(
+        a == "--repo-root" or a.startswith("--repo-root=") for a in args
+    )
+    has_help = any(a in ("-h", "--help") for a in args)
+    if (
+        args
+        and args[0] in ("validate-contract", "doctor", "resolve")
+        and not has_repo_root
+        and not has_help
+        and "BETTER_ENV_REPO_ROOT" not in os.environ
+    ):
+        args = [*args, "--repo-root", str(Path(repo_root))]
+    return int(main(args))

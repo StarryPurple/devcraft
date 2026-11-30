@@ -37,8 +37,8 @@
 
 ## Topic 5: Check-gate runtime and hooks
 
-- **Baseline**: copy the `better-docs` kit's `gates/check-docs.sh` to `scripts/check-docs.sh` (universal `bash` baseline; works in any repo).
-- **Repo-native gate** (optional): when the repo already runs a scriptable toolchain (`ts/mjs`, `python`, `rust` `xtask`, `go`), only adopt a repo-native engine if it implements the `better-docs` kit's `docs/check-spec.md` and passes `gates/conformance/run.sh`.
+- **Baseline**: wire the pinned `StarryPurple/devcraft` `docs-check` hook in `.pre-commit-config.yaml` and invoke `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/gates/check-docs.sh` from `Makefile` / CI. Copy `gates/check-docs.sh` into `scripts/check-docs.sh` only as an explicit vendoring exception when offline/self-contained checkouts require it.
+- **Repo-native gate** (optional): when the repo already runs a scriptable toolchain (`ts/mjs`, `python`, `rust` `xtask`, `go`), only adopt a repo-native engine if it implements the `better-docs` spec (`docs/docs-spec.md`) and passes `gates/conformance/run.sh`.
 - **External hooks**: enable only hooks explicitly approved during discovery, split into `hook_required=` (fails `BD070` if missing/erroring) and `hook_advisory=` (prints `BD902` only). For approved `lychee` or `vale` hooks, copy the matching config from `gates/optional/` (`lychee.toml`, `vale.ini`, and `vale-styles/`) into the target repo or preserve a verified existing config.
 - **Repository git-hook runners & CI (separate approvals)**:
   - When a local git-hook runner (`lefthook.yml`, `.pre-commit-config.yaml`, `.husky/`) exists, preserve the runner and its jobs; offer one additive entry invoking the doc gate ordered after sequential mutating formatters (placing measured fast full checks in pre-commit or slower/external-hook checks in pre-push).

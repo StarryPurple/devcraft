@@ -1096,30 +1096,21 @@ class Resolver:
                 )
                 continue
 
+            strict_spec = replace(spec, required=True)
+
             if binding.strategy == "ambient":
                 assert binding.var is not None
                 val = self.env.get(binding.var)
                 if val is None or len(val) == 0:
-                    if spec.required:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "ambient",
-                                "BE011",
-                                "error",
-                                f"ambient variable {binding.var} unset or empty",
-                            )
+                    diagnostics.append(
+                        Diagnostic(
+                            res_id,
+                            "ambient",
+                            "BE011",
+                            "error",
+                            f"ambient variable {binding.var} unset or empty",
                         )
-                    else:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "ambient",
-                                "OPTIONAL_MISSING",
-                                "pass",
-                                f"optional ambient variable {binding.var} unset",
-                            )
-                        )
+                    )
                 elif spec.resource_type == "string":
                     resolved[res_id] = val
                     diagnostics.append(
@@ -1127,7 +1118,7 @@ class Resolver:
                     )
                 else:
                     diag, path_val = self._validate_local_path(
-                        res_id, spec, "ambient", val, base_root, verify_hash
+                        res_id, strict_spec, "ambient", val, base_root, verify_hash
                     )
                     diagnostics.append(diag)
                     if path_val is not None:
@@ -1137,26 +1128,15 @@ class Resolver:
                 assert binding.file is not None and binding.key is not None
                 dotenv_path = _resolve_relative_path(binding.file, base_root)
                 if not dotenv_path.exists():
-                    if spec.required:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "dotenv",
-                                "BE012",
-                                "error",
-                                f"dotenv file missing: {dotenv_path.name}",
-                            )
+                    diagnostics.append(
+                        Diagnostic(
+                            res_id,
+                            "dotenv",
+                            "BE012",
+                            "error",
+                            f"dotenv file missing: {dotenv_path.name}",
                         )
-                    else:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "dotenv",
-                                "OPTIONAL_MISSING",
-                                "pass",
-                                "optional dotenv file missing",
-                            )
-                        )
+                    )
                     continue
 
                 if dotenv_path not in dotenv_cache:
@@ -1176,26 +1156,15 @@ class Resolver:
 
                 val = parsed.get(binding.key)
                 if val is None or len(val) == 0:
-                    if spec.required:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "dotenv",
-                                "BE014",
-                                "error",
-                                f"dotenv key {binding.key} missing or empty",
-                            )
+                    diagnostics.append(
+                        Diagnostic(
+                            res_id,
+                            "dotenv",
+                            "BE014",
+                            "error",
+                            f"dotenv key {binding.key} missing or empty",
                         )
-                    else:
-                        diagnostics.append(
-                            Diagnostic(
-                                res_id,
-                                "dotenv",
-                                "OPTIONAL_MISSING",
-                                "pass",
-                                f"optional dotenv key {binding.key} missing",
-                            )
-                        )
+                    )
                 elif spec.resource_type == "string":
                     resolved[res_id] = val
                     diagnostics.append(
@@ -1203,7 +1172,7 @@ class Resolver:
                     )
                 else:
                     diag, path_val = self._validate_local_path(
-                        res_id, spec, "dotenv", val, base_root, verify_hash
+                        res_id, strict_spec, "dotenv", val, base_root, verify_hash
                     )
                     diagnostics.append(diag)
                     if path_val is not None:
@@ -1212,7 +1181,7 @@ class Resolver:
             elif binding.strategy == "local-path":
                 assert binding.path is not None
                 diag, path_val = self._validate_local_path(
-                    res_id, spec, "local-path", binding.path, base_root, verify_hash
+                    res_id, strict_spec, "local-path", binding.path, base_root, verify_hash
                 )
                 diagnostics.append(diag)
                 if path_val is not None:
