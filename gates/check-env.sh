@@ -4,8 +4,8 @@
 # without requiring a root pyproject.toml in better-harness.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-HARNESS_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+HARNESS_ROOT="$(CDPATH="" cd "$SCRIPT_DIR/.." && pwd -P)"
 SDK_SRC="$HARNESS_ROOT/sdks/python/src"
 
 if [[ ! -d "$SDK_SRC/better_env" ]]; then
@@ -37,4 +37,4 @@ else
 fi
 
 export PYTHONPATH="$SDK_SRC${PYTHONPATH:+:$PYTHONPATH}"
-exec "$PYTHON_BIN" -m better_env "$@"
+exec "$PYTHON_BIN" -P -m better_env "$@"

@@ -4,10 +4,12 @@
 # into agent skill directories while preserving cognitive pillar grouping in source.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 INSTALL_DIR="${BETTER_HARNESS_HOME:-$HOME/.local/share/better-harness}"
 CONFIG_DIR="${BETTER_HARNESS_CONFIG:-$HOME/.config/better-harness}"
+MANAGED_MARKER=".better-harness-managed"
 ALL_PILLARS=(docs codebase env harness)
+ASSET_DIRS=(docs gates sdks templates protocols skills)
 
 MODE="release"
 ONLY_SPEC=""
@@ -131,12 +133,19 @@ if [[ "$LINK_CODEX" -eq 1 ]]; then
   TARGETS+=("$HOME/.codex/skills")
 fi
 
+resolve_dir_if_exists() {
+  local dir="$1"
+  if [[ -d "$dir" ]]; then
+    CDPATH="" cd "$dir" && pwd -P
+  else
+    printf '%s\n' "$dir"
+  fi
+}
+
 is_owned_link() {
   local link_target="$1"
-  local resolved_install="$INSTALL_DIR"
-  if [[ -d "$INSTALL_DIR" ]]; then
-    resolved_install="$(cd "$INSTALL_DIR" && pwd -P)"
-  fi
+  local resolved_install
+  resolved_install="$(resolve_dir_if_exists "$INSTALL_DIR")"
   case "$link_target" in
     "$resolved_install"/skills/*/* | "$INSTALL_DIR"/skills/*/* | "$SCRIPT_DIR"/skills/*/*)
       return 0
@@ -149,10 +158,8 @@ is_owned_link() {
 
 is_owned_protocols_link() {
   local link_target="$1"
-  local resolved_install="$INSTALL_DIR"
-  if [[ -d "$INSTALL_DIR" ]]; then
-    resolved_install="$(cd "$INSTALL_DIR" && pwd -P)"
-  fi
+  local resolved_install
+  resolved_install="$(resolve_dir_if_exists "$INSTALL_DIR")"
   [[ "$link_target" == "$resolved_install/protocols" || "$link_target" == "$INSTALL_DIR/protocols" || "$link_target" == "$SCRIPT_DIR/protocols" ]]
 }
 
@@ -179,11 +186,13 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
       printf 'removed %s\n' "$proto_dest"
     fi
   fi
-  rm -f "$INSTALL_DIR/.installed-skills"
+  if [[ -f "$INSTALL_DIR/$MANAGED_MARKER" ]]; then
+    rm -f "$INSTALL_DIR/.installed-skills"
+  fi
   exit 0
 fi
 
-# Discover skills from source checkout first and validate uniqueness + manifests before mutating.
+# Discover skills from source checkout and validate uniqueness + manifests before mutating.
 SKILL_NAMES=()
 SKILL_REL_PATHS=()
 for pillar in "${SELECTED_PILLARS[@]}"; do
@@ -217,11 +226,32 @@ if [[ "${#SKILL_NAMES[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-# Pre-flight destination conflict check before mutating anything.
+# Pre-flight: protect non-empty unmanaged BETTER_HARNESS_HOME directories from destructive overwrite.
+if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
+  echo "install.sh: BETTER_HARNESS_HOME exists and is not a directory: $INSTALL_DIR" >&2
+  exit 1
+fi
+if [[ -d "$INSTALL_DIR" ]]; then
+  RESOLVED_CHECK="$(CDPATH="" cd "$INSTALL_DIR" && pwd -P)"
+  if [[ "$RESOLVED_CHECK" != "$SCRIPT_DIR" && ! -f "$RESOLVED_CHECK/$MANAGED_MARKER" ]]; then
+    if [[ -n "$(ls -A "$RESOLVED_CHECK")" ]]; then
+      echo "install.sh: refusing to manage non-empty directory without $MANAGED_MARKER: $RESOLVED_CHECK" >&2
+      exit 1
+    fi
+  fi
+fi
+
+# Pre-flight: refuse to overwrite non-symlinks OR foreign symlinks at skill/protocol destinations.
 for target in "${TARGETS[@]}"; do
   for skill_name in "${SKILL_NAMES[@]}"; do
     dest="$target/$skill_name"
-    if [[ -e "$dest" && ! -L "$dest" ]]; then
+    if [[ -L "$dest" ]]; then
+      existing_target="$(readlink "$dest")"
+      if ! is_owned_link "$existing_target"; then
+        echo "install.sh: refusing to overwrite foreign symlink at $dest -> $existing_target" >&2
+        exit 1
+      fi
+    elif [[ -e "$dest" ]]; then
       echo "install.sh: refusing to overwrite non-symlink at $dest" >&2
       exit 1
     fi
@@ -230,23 +260,43 @@ done
 
 if [[ "$LINK_PROTOCOLS" -eq 1 ]]; then
   proto_dest="$CONFIG_DIR/protocols"
-  if [[ -e "$proto_dest" && ! -L "$proto_dest" ]]; then
+  if [[ -L "$proto_dest" ]]; then
+    existing_proto="$(readlink "$proto_dest")"
+    if ! is_owned_protocols_link "$existing_proto"; then
+      echo "install.sh: refusing to overwrite foreign symlink at $proto_dest -> $existing_proto" >&2
+      exit 1
+    fi
+  elif [[ -e "$proto_dest" ]]; then
     echo "install.sh: refusing to overwrite non-symlink at $proto_dest" >&2
     exit 1
   fi
 fi
 
-# Sync stable release assets when in release mode so symlinks never break if a temp checkout is removed.
-if [[ "$MODE" == "release" ]]; then
-  mkdir -p "$INSTALL_DIR"
-  RESOLVED_INSTALL="$(cd "$INSTALL_DIR" && pwd -P)"
-  if [[ "$RESOLVED_INSTALL" != "$SCRIPT_DIR" ]]; then
-    for asset_dir in docs gates sdks templates protocols skills; do
-      rm -rf "${RESOLVED_INSTALL:?}/${asset_dir}"
-      cp -R "$SCRIPT_DIR/$asset_dir" "$RESOLVED_INSTALL/$asset_dir"
+# Provision BETTER_HARNESS_HOME safely (release copies via staging; dev symlinks shared asset dirs).
+mkdir -p "$INSTALL_DIR"
+RESOLVED_INSTALL="$(CDPATH="" cd "$INSTALL_DIR" && pwd -P)"
+if [[ "$RESOLVED_INSTALL" != "$SCRIPT_DIR" ]]; then
+  printf 'better-harness\n' > "$RESOLVED_INSTALL/$MANAGED_MARKER"
+  if [[ "$MODE" == "release" ]]; then
+    STAGE_DIR="$(mktemp -d "$RESOLVED_INSTALL/.staging.XXXXXX")"
+    trap 'rm -rf "$STAGE_DIR"' EXIT
+    for asset_dir in "${ASSET_DIRS[@]}"; do
+      cp -R "$SCRIPT_DIR/$asset_dir" "$STAGE_DIR/$asset_dir"
     done
+    for asset_dir in "${ASSET_DIRS[@]}"; do
+      rm -rf "${RESOLVED_INSTALL:?}/${asset_dir}"
+      mv "$STAGE_DIR/$asset_dir" "$RESOLVED_INSTALL/$asset_dir"
+    done
+    rmdir "$STAGE_DIR"
+    trap - EXIT
+    SRC_DIR="$RESOLVED_INSTALL"
+  else
+    for asset_dir in "${ASSET_DIRS[@]}"; do
+      rm -rf "${RESOLVED_INSTALL:?}/${asset_dir}"
+      ln -sfn "$SCRIPT_DIR/$asset_dir" "$RESOLVED_INSTALL/$asset_dir"
+    done
+    SRC_DIR="$SCRIPT_DIR"
   fi
-  SRC_DIR="$RESOLVED_INSTALL"
 else
   SRC_DIR="$SCRIPT_DIR"
 fi
@@ -298,5 +348,4 @@ if [[ "$LINK_PROTOCOLS" -eq 1 ]]; then
 fi
 
 # Record installed skill list for auditability.
-mkdir -p "$INSTALL_DIR"
-printf '%s\n' "${SKILL_NAMES[@]}" > "$INSTALL_DIR/.installed-skills"
+printf '%s\n' "${SKILL_NAMES[@]}" > "$RESOLVED_INSTALL/.installed-skills"

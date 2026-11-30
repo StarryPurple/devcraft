@@ -23,4 +23,4 @@
   entry: gates/check-env.sh
   language: script
   pass_filenames: false
-  files: '(^|/)env-contract\.(toml|json)$'
+  files: '^env-contract\.(toml|json)$'

@@ -51,9 +51,9 @@ class TestBetterHarnessInterop(unittest.TestCase):
         # Language-agnostic root must not have a root pyproject.toml.
         self.assertFalse((REPO_ROOT / "pyproject.toml").exists())
 
-        # Lockstep version matches docs-check.conf kit_version.
+        # Lockstep version matches docs-check.conf kit_version exactly (not prefix match).
         conf_text = (REPO_ROOT / "docs-check.conf").read_text(encoding="utf-8")
-        self.assertIn(f"kit_version={sdk_version}", conf_text)
+        self.assertRegex(conf_text, rf"(?m)^kit_version={re.escape(sdk_version)}$")
 
     def test_skills_structure_no_parent_traversal_and_frontmatter(self) -> None:
         pillars = ("docs", "codebase", "env", "harness")
@@ -178,7 +178,35 @@ class TestBetterHarnessInterop(unittest.TestCase):
             self.assertNotEqual(res_conflict.returncode, 0)
             self.assertEqual((conflict_dir / "marker.txt").read_text(encoding="utf-8"), "keep")
 
-            # Uninstall cleans owned links and preserves foreign link + non-symlink conflict_dir.
+            # Foreign symlink with colliding skill name must also fail pre-flight without clobbering.
+            colliding_foreign = agents_skills / "codebase-init"
+            colliding_foreign.symlink_to(foreign_src)
+            res_foreign = subprocess.run(
+                ["bash", str(REPO_ROOT / "install.sh"), "--only", "codebase"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_foreign.returncode, 0)
+            self.assertEqual(os.readlink(colliding_foreign), str(foreign_src))
+
+            # Unmanaged non-empty BETTER_HARNESS_HOME must be refused without deleting user files.
+            unmanaged = tmp_path / "user-project"
+            (unmanaged / "docs").mkdir(parents=True)
+            (unmanaged / "docs" / "keep.md").write_text("precious", encoding="utf-8")
+            env_unmanaged = dict(env, BETTER_HARNESS_HOME=str(unmanaged))
+            res_unmanaged = subprocess.run(
+                ["bash", str(REPO_ROOT / "install.sh"), "--only", "docs"],
+                env=env_unmanaged,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_unmanaged.returncode, 0)
+            self.assertEqual((unmanaged / "docs" / "keep.md").read_text(encoding="utf-8"), "precious")
+
+            # Uninstall cleans owned links and preserves foreign links + non-symlink conflict_dir.
             res_un = subprocess.run(
                 [
                     "bash",
@@ -196,7 +224,28 @@ class TestBetterHarnessInterop(unittest.TestCase):
             self.assertFalse((agents_skills / "doc-bootstrap").exists())
             self.assertFalse(proto_dir.exists())
             self.assertTrue(foreign_link.is_symlink())
+            self.assertEqual(os.readlink(colliding_foreign), str(foreign_src))
             self.assertTrue((conflict_dir / "marker.txt").is_file())
+
+    def test_install_dev_mode_provisions_shared_docs_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp) / "dev-home"
+            fake_home.mkdir()
+            env = dict(os.environ)
+            env["HOME"] = str(fake_home)
+            env.pop("BETTER_HARNESS_HOME", None)
+            env.pop("BETTER_HARNESS_CONFIG", None)
+            res = subprocess.run(
+                ["bash", str(REPO_ROOT / "install.sh"), "--mode", "dev", "--only", "harness"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertTrue(
+                (fake_home / ".local" / "share" / "better-harness" / "docs" / "tooling-grill.md").is_file()
+            )
 
     def test_check_env_script_gate_and_sdk_helpers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -236,6 +285,11 @@ class TestBetterHarnessInterop(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "consumer fixture")
 
+            # Poison CWD with a shadowing better_env.py to prove check-env.sh uses -P safe path.
+            (repo / "better_env.py").write_text(
+                'raise RuntimeError("consumer CWD must not shadow bundled SDK")\n',
+                encoding="utf-8",
+            )
             # All three script gates pass on the same consumer repo without copying scripts into it.
             for gate in ("check-docs.sh", "check-bash.sh", "check-env.sh"):
                 proc = subprocess.run(
