@@ -1,0 +1,37 @@
+# AGENTS.md — Documentation Standard
+
+This file defines document tiers, language rules, and maintenance contracts for `{{PROJECT_NAME}}`. Use `prose-standard` for writing/trimming, `doc-garden` for periodic maintenance, and `doc-verify` for fresh-context fact-checking.
+
+## Verification authority
+
+- **Deliverable authority**: {{DELIVERABLE_AUTHORITY}}
+- **Non-code authorities**: {{NON_CODE_AUTHORITIES}}
+
+## Tier taxonomy: one home per fact
+
+| Tier | Job | Does NOT belong there |
+| :--- | :--- | :--- |
+| Root `AGENTS.md` | Always-loaded standing orders, layout, and commands (1–3 lines per rule, linking owners) | Worked examples, situational procedures, restated reference docs |
+| `docs/AGENTS.md` | Tier boundaries, fact-to-home map, language mode, and maintenance rules | Subsystem internals, runbooks, historical decisions |
+| `README.md` | Entry point: what the project does, quick start, layout map | Exhaustive references, changelog/history dumps |
+| `docs/` | Current-state guides, architecture, and reference contracts (excluding any explicitly listed working-theory tier below) | Unimplemented feature plans, failed experiments, review history |
+| `.agents/scratch/` *(gitignored)* | Ephemeral session scratch and review dumps | Anything committed to git (`BD001` fails on tracked files) |
+{{OPTIONAL_NOTES_TIER_ROW}}
+{{OPTIONAL_RECORDS_TIER_ROW}}
+{{OPTIONAL_THEORY_TIER_ROW}}
+{{OPTIONAL_ROADMAP_TIER_ROW}}
+
+## Language and i18n
+
+- Mode: `{{LANGUAGE_MODE}}` (primary: `{{LANGUAGE_PRIMARY}}`)
+
+{{OPTIONAL_I18N_RULES}}
+
+## Writing rules
+
+- State current truth at `HEAD`; never copy AI-slop prose or narrate past revisions on current-state pages.
+- Retrieval surface first: answer first, inventory then expand, path before concept, load-bearing facts on scan anchors.
+- Preserve complete propositions (actor, timing, modality, negative guarantees, failure modes) when condensing.
+- UTF-8, LF endings, no trailing whitespace, single trailing newline.
+
+{{OPTIONAL_BUDGETS_SECTION}}
