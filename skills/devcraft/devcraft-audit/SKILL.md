@@ -1,15 +1,15 @@
 ---
-name: harness-audit
-description: "Read-only inventory of a repository's better-harness footprint (docs, codebase, env gates, vendored copies, SDK bindings, and external tools). Detects overuse, version drift, and unconfigured surfaces without modifying files. Use before onboarding, upgrading, downgrading, or offboarding any pillar."
+name: devcraft-audit
+description: "Read-only inventory of a repository's devcraft footprint (docs, codebase, env gates, vendored copies, SDK bindings, and external tools). Detects overuse, version drift, and unconfigured surfaces without modifying files. Use before onboarding, upgrading, downgrading, or offboarding any pillar."
 ---
 
-# Harness Audit
+# Devcraft Audit
 
 Perform a strictly read-only audit of a repository's current governance wiring and report concrete evidence. Never edit files, install packages, or infer opt-out intent from missing configuration.
 
 ## Shared Asset Anchor
 
-Resolve shared `better-harness` assets from `${BETTER_HARNESS_HOME:-$HOME/.local/share/better-harness}` (or the checkout root when running inside `better-harness`). Read `$BETTER_HARNESS_HOME/docs/tooling-grill.md` for tool category semantics (`Core`, `Hook Runners`, `Standard Ecosystem`, `Advanced / Optional`).
+Resolve shared `devcraft` assets from `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}` (or the checkout root when running inside `devcraft`). Read `$DEVCRAFT_HOME/docs/tooling-grill.md` for tool category semantics (`Core`, `Hook Runners`, `Standard Ecosystem`, `Advanced / Optional`).
 
 ## Procedure
 
@@ -29,10 +29,10 @@ Resolve shared `better-harness` assets from `${BETTER_HARNESS_HOME:-$HOME/.local
 
 4. **Flag concrete smells (advisory only)**:
    - **Overuse candidate**: e.g., a pure zero-dependency library with 0 local path literals carrying a full `env-contract.toml` + vendored resolver, or a <5-doc repo carrying full archive-seal ceremony.
-   - **Copy-paste drift**: vendored `check-docs.sh`, `check-bash.sh`, or copied 700-line `env.py` that can migrate to versioned `better-harness` hooks/SDK.
+   - **Copy-paste drift**: vendored `check-docs.sh`, `check-bash.sh`, or copied 700-line `env.py` that can migrate to versioned `devcraft` hooks/SDK.
    - **Partial coverage mismatch**: e.g., `pyright` configured on <25% of subpackages while docs claim full type coverage.
    - **Bootstrap hazard**: shell launchers invoking system `python3` to locate a Python 3.11+ interpreter via a `tomllib`-dependent resolver.
 
 ## Output Format
 
-Emit a concise table (`Pillar / Tool | Status | Evidence | Observation`) followed by up to 3 recommended next actions (`keep`, `migrate`, `downgrade`, `offboard`, or `run *-init`). Stop after reporting; hand execution to `harness-reconcile` or a pillar skill only after user confirmation.
+Emit a concise table (`Pillar / Tool | Status | Evidence | Observation`) followed by up to 3 recommended next actions (`keep`, `migrate`, `downgrade`, `offboard`, or `run *-init`). Stop after reporting; hand execution to `devcraft-reconcile` or a pillar skill only after user confirmation.

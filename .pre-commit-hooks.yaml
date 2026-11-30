@@ -1,7 +1,7 @@
-# pre-commit / prek hook definitions for StarryPurple/better-harness.
-# All hooks use script entrypoints so better-harness keeps a language-agnostic root
+# pre-commit / prek hook definitions for StarryPurple/devcraft.
+# All hooks use script entrypoints so devcraft keeps a language-agnostic root
 # with zero root pyproject.toml requirement.
-- id: better-docs-check
+- id: docs-check
   name: better-docs deterministic gate
   description: Run better-docs check-docs.sh against docs-check.conf in the target repository.
   entry: gates/check-docs.sh
@@ -9,7 +9,7 @@
   pass_filenames: false
   always_run: true
 
-- id: better-bash-check
+- id: bash-check
   name: better-codebase Bash hygiene gate
   description: Run better-codebase check-bash.sh on shell scripts in the target repository.
   entry: gates/check-bash.sh
@@ -17,7 +17,7 @@
   types: [shell]
   pass_filenames: false
 
-- id: better-env-validate
+- id: env-validate
   name: better-env contract validator
   description: Validate env-contract.toml / env-contract.json statically using bundled zero-dep better-env SDK.
   entry: gates/check-env.sh

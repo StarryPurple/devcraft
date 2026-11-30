@@ -1,6 +1,6 @@
 # Documentation Standard (`docs/AGENTS.md`)
 
-`better-harness` dogfoods `better-docs` in `single-en` mode (`docs-check.conf`).
+`devcraft` dogfoods `better-docs` in `single-en` mode (`docs-check.conf`).
 
 ## Active Current-State Tiers
 

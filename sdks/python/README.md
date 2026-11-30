@@ -1,11 +1,11 @@
 # better-env (Python SDK)
 
-Zero-dependency Python 3.11+ implementation of the `better-env` local-resource contract validator and two-phase resolver, distributed from `StarryPurple/better-harness`.
+Zero-dependency Python 3.11+ implementation of the `better-env` local-resource contract validator and two-phase resolver, distributed from `StarryPurple/devcraft`.
 
 ## Install
 
 ```bash
-pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@<commit-sha>#subdirectory=sdks/python"
+pip install "better-env @ git+https://github.com/StarryPurple/devcraft.git@<commit-sha>#subdirectory=sdks/python"
 ```
 
 ## CLI Usage

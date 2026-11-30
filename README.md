@@ -1,4 +1,4 @@
-# better-harness
+# devcraft
 
 Language-agnostic engineering harness and provider-agnostic agent protocols—unifying `better-docs`, `better-codebase`, `better-env`, and extensible collaboration rules in one repository.
 
@@ -10,7 +10,7 @@ Language-agnostic engineering harness and provider-agnostic agent protocols—un
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
 | **Language SDKs** | `sdks/python/` | Zero-dependency Python 3.11+ `better-env` package (`#subdirectory=sdks/python`) |
 | **Templates** | `templates/{docs,codebase,env}/` | Composable starter contracts and dotfiles grouped by pillar |
-| **Agent Skills** | `skills/{docs,codebase,env,harness}/` | 13 pillar skills + `harness-audit` and `harness-reconcile` (flattened on install) |
+| **Agent Skills** | `skills/{docs,codebase,env,devcraft}/` | 13 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
 | **Soft Protocols** | `protocols/` | Provider-agnostic human-reporting and cross-model collaboration standards (ready for `herdr` and multi-provider runners) |
 
 ## Quick Start
@@ -23,18 +23,18 @@ Language-agnostic engineering harness and provider-agnostic agent protocols—un
 ./install.sh --only docs,codebase
 ```
 
-Shared assets are synced to `${BETTER_HARNESS_HOME:-$HOME/.local/share/better-harness}` and selected skills are linked flat into `~/.agents/skills/` (plus `--claude` / `--codex` targets when requested).
+Shared assets are synced to `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}` and selected skills are linked flat into `~/.agents/skills/` (plus `--claude` / `--codex` targets when requested).
 
 ### 2. Consume Static Gates via `prek` / `pre-commit`
 
 ```yaml
 repos:
-  - repo: https://github.com/StarryPurple/better-harness
+  - repo: https://github.com/StarryPurple/devcraft
     rev: <commit-sha>
     hooks:
-      - id: better-docs-check
-      - id: better-bash-check
-      - id: better-env-validate
+      - id: docs-check
+      - id: bash-check
+      - id: env-validate
 ```
 
 All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Every gate also runs directly as a standalone local CLI for offline or containerized CI.
@@ -42,7 +42,7 @@ All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-
 ### 3. Consume `better-env` in Python 3.11+ Repositories
 
 ```bash
-pip install "better-env @ git+https://github.com/StarryPurple/better-harness.git@<commit-sha>#subdirectory=sdks/python"
+pip install "better-env @ git+https://github.com/StarryPurple/devcraft.git@<commit-sha>#subdirectory=sdks/python"
 ```
 
 ## Verify This Repository

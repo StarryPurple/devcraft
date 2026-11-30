@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Zero-dependency script gate for better-env contract validation.
 # Works both as a direct local CLI and as a pre-commit/prek script hook
-# without requiring a root pyproject.toml in better-harness.
+# without requiring a root pyproject.toml in devcraft.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-HARNESS_ROOT="$(CDPATH="" cd "$SCRIPT_DIR/.." && pwd -P)"
-SDK_SRC="$HARNESS_ROOT/sdks/python/src"
+DEVCRAFT_ROOT="$(CDPATH="" cd "$SCRIPT_DIR/.." && pwd -P)"
+SDK_SRC="$DEVCRAFT_ROOT/sdks/python/src"
 
 if [[ ! -d "$SDK_SRC/better_env" ]]; then
   echo "check-env.sh: better_env SDK not found at $SDK_SRC/better_env" >&2

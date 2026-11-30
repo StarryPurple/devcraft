@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-kit interoperability, installer, and SDK contract tests for better-harness."""
+"""Cross-kit interoperability, installer, and SDK contract tests for devcraft."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-class TestBetterHarnessInterop(unittest.TestCase):
+class TestDevcraftInterop(unittest.TestCase):
     def test_lockstep_version_and_sdk_self_containment(self) -> None:
         pyproject_path = REPO_ROOT / "sdks" / "python" / "pyproject.toml"
         pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
@@ -56,7 +56,7 @@ class TestBetterHarnessInterop(unittest.TestCase):
         self.assertRegex(conf_text, rf"(?m)^kit_version={re.escape(sdk_version)}$")
 
     def test_skills_structure_no_parent_traversal_and_frontmatter(self) -> None:
-        pillars = ("docs", "codebase", "env", "harness")
+        pillars = ("docs", "codebase", "env", "devcraft")
         seen_names: set[str] = set()
         for pillar in pillars:
             pillar_dir = REPO_ROOT / "skills" / pillar
@@ -97,8 +97,8 @@ class TestBetterHarnessInterop(unittest.TestCase):
             )
             env = dict(os.environ)
             env["HOME"] = str(fake_home)
-            env.pop("BETTER_HARNESS_HOME", None)
-            env.pop("BETTER_HARNESS_CONFIG", None)
+            env.pop("DEVCRAFT_HOME", None)
+            env.pop("DEVCRAFT_CONFIG", None)
 
             # Place an unrelated symlink that must never be deleted by install/uninstall.
             agents_skills = fake_home / ".agents" / "skills"
@@ -133,16 +133,16 @@ class TestBetterHarnessInterop(unittest.TestCase):
                 self.assertTrue((target_dir / "doc-bootstrap" / "SKILL.md").is_file())
                 self.assertTrue((target_dir / "codebase-init" / "SKILL.md").is_file())
                 self.assertTrue((target_dir / "env-init" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "harness-audit" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "harness-reconcile" / "SKILL.md").is_file())
+                self.assertTrue((target_dir / "devcraft-audit" / "SKILL.md").is_file())
+                self.assertTrue((target_dir / "devcraft-reconcile" / "SKILL.md").is_file())
 
-            proto_dir = fake_home / ".config" / "better-harness" / "protocols"
+            proto_dir = fake_home / ".config" / "devcraft" / "protocols"
             self.assertTrue((proto_dir / "collaboration" / "adversarial-review.md").is_file())
             self.assertTrue(
-                (fake_home / ".local" / "share" / "better-harness" / "docs" / "tooling-grill.md").is_file()
+                (fake_home / ".local" / "share" / "devcraft" / "docs" / "tooling-grill.md").is_file()
             )
 
-            # Re-install with --only docs,harness must prune codebase/env links but keep foreign link.
+            # Re-install with --only docs,devcraft must prune codebase/env links but keep foreign link.
             res_only = subprocess.run(
                 [
                     "bash",
@@ -150,7 +150,7 @@ class TestBetterHarnessInterop(unittest.TestCase):
                     "--mode",
                     "release",
                     "--only",
-                    "docs,harness",
+                    "docs,devcraft",
                 ],
                 env=env,
                 capture_output=True,
@@ -159,7 +159,7 @@ class TestBetterHarnessInterop(unittest.TestCase):
             )
             self.assertEqual(res_only.returncode, 0, msg=res_only.stderr)
             self.assertTrue((agents_skills / "doc-bootstrap").is_symlink())
-            self.assertTrue((agents_skills / "harness-audit").is_symlink())
+            self.assertTrue((agents_skills / "devcraft-audit").is_symlink())
             self.assertFalse((agents_skills / "env-init").exists())
             self.assertFalse((agents_skills / "codebase-init").exists())
             self.assertTrue(foreign_link.is_symlink())
@@ -191,11 +191,11 @@ class TestBetterHarnessInterop(unittest.TestCase):
             self.assertNotEqual(res_foreign.returncode, 0)
             self.assertEqual(os.readlink(colliding_foreign), str(foreign_src))
 
-            # Unmanaged non-empty BETTER_HARNESS_HOME must be refused without deleting user files.
+            # Unmanaged non-empty DEVCRAFT_HOME must be refused without deleting user files.
             unmanaged = tmp_path / "user-project"
             (unmanaged / "docs").mkdir(parents=True)
             (unmanaged / "docs" / "keep.md").write_text("precious", encoding="utf-8")
-            env_unmanaged = dict(env, BETTER_HARNESS_HOME=str(unmanaged))
+            env_unmanaged = dict(env, DEVCRAFT_HOME=str(unmanaged))
             res_unmanaged = subprocess.run(
                 ["bash", str(REPO_ROOT / "install.sh"), "--only", "docs"],
                 env=env_unmanaged,
@@ -233,10 +233,10 @@ class TestBetterHarnessInterop(unittest.TestCase):
             fake_home.mkdir()
             env = dict(os.environ)
             env["HOME"] = str(fake_home)
-            env.pop("BETTER_HARNESS_HOME", None)
-            env.pop("BETTER_HARNESS_CONFIG", None)
+            env.pop("DEVCRAFT_HOME", None)
+            env.pop("DEVCRAFT_CONFIG", None)
             res = subprocess.run(
-                ["bash", str(REPO_ROOT / "install.sh"), "--mode", "dev", "--only", "harness"],
+                ["bash", str(REPO_ROOT / "install.sh"), "--mode", "dev", "--only", "devcraft"],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -244,7 +244,7 @@ class TestBetterHarnessInterop(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr)
             self.assertTrue(
-                (fake_home / ".local" / "share" / "better-harness" / "docs" / "tooling-grill.md").is_file()
+                (fake_home / ".local" / "share" / "devcraft" / "docs" / "tooling-grill.md").is_file()
             )
 
     def test_check_env_script_gate_and_sdk_helpers(self) -> None:

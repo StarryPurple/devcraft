@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified verification entrypoint for StarryPurple/better-harness.
+# Unified verification entrypoint for StarryPurple/devcraft.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -30,7 +30,7 @@ echo "==> 3. better-codebase Bash hygiene & conformance suite"
 echo "==> 4. better-env Python SDK unit & coexistence suite"
 "$PYTHON_BIN" -m unittest discover -s sdks/python/tests -v
 
-echo "==> 5. better-harness interop & installer suite"
+echo "==> 5. devcraft interop & installer suite"
 "$PYTHON_BIN" -m unittest discover -s tests/interop -v
 
 if command -v ruff >/dev/null 2>&1; then

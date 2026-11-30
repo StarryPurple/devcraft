@@ -1,6 +1,6 @@
 # Pre-Install Tooling Grill
 
-Shared decision flow referenced by `harness-audit`, `harness-reconcile`, and pillar `*-init` skills (`${BETTER_HARNESS_HOME:-$HOME/.local/share/better-harness}/docs/tooling-grill.md`). Keep pillar-specific tool catalogs and false-positive notes inside each pillar's `*-init` skill; do not duplicate this workflow.
+Shared decision flow referenced by `devcraft-audit`, `devcraft-reconcile`, and pillar `*-init` skills (`${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/docs/tooling-grill.md`). Keep pillar-specific tool catalogs and false-positive notes inside each pillar's `*-init` skill; do not duplicate this workflow.
 
 ## 1. Tool Categories
 

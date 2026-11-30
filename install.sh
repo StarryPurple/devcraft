@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Idempotent installer for StarryPurple/better-harness.
-# Installs shared assets into BETTER_HARNESS_HOME and links selected skills flat
+# Idempotent installer for StarryPurple/devcraft.
+# Installs shared assets into DEVCRAFT_HOME and links selected skills flat
 # into agent skill directories while preserving cognitive pillar grouping in source.
 set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-INSTALL_DIR="${BETTER_HARNESS_HOME:-$HOME/.local/share/better-harness}"
-CONFIG_DIR="${BETTER_HARNESS_CONFIG:-$HOME/.config/better-harness}"
-MANAGED_MARKER=".better-harness-managed"
-ALL_PILLARS=(docs codebase env harness)
+INSTALL_DIR="${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}"
+CONFIG_DIR="${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}"
+MANAGED_MARKER=".devcraft-managed"
+ALL_PILLARS=(docs codebase env devcraft)
 ASSET_DIRS=(docs gates sdks templates protocols skills)
 
 MODE="release"
@@ -21,14 +21,14 @@ LINK_PROTOCOLS=0
 usage() {
   cat <<'EOF'
 Usage: install.sh [options]
-  --mode release|dev       Sync assets to $BETTER_HARNESS_HOME and link (release, default),
+  --mode release|dev       Sync assets to $DEVCRAFT_HOME and link (release, default),
                            or link directly from this checkout (dev)
-  --all                    Install all pillars: docs,codebase,env,harness (default)
-  --only <csv>             Comma-separated pillars to install: docs,codebase,env,harness
+  --all                    Install all pillars: docs,codebase,env,devcraft (default)
+  --only <csv>             Comma-separated pillars to install: docs,codebase,env,devcraft
   --claude                 Also link skills into ~/.claude/skills
   --codex                  Also link skills into ~/.codex/skills
-  --protocols              Also link protocols/ into ~/.config/better-harness/protocols
-  --uninstall              Remove symlinks created by better-harness
+  --protocols              Also link protocols/ into ~/.config/devcraft/protocols
+  --uninstall              Remove symlinks created by devcraft
   -h, --help               Show this help
 EOF
 }
@@ -105,7 +105,7 @@ else
       fi
     done
     if [[ "$valid" -ne 1 ]]; then
-      echo "install.sh: unknown pillar '$p' (allowed: docs,codebase,env,harness)" >&2
+      echo "install.sh: unknown pillar '$p' (allowed: docs,codebase,env,devcraft)" >&2
       exit 2
     fi
     already=0
@@ -226,9 +226,9 @@ if [[ "${#SKILL_NAMES[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-# Pre-flight: protect non-empty unmanaged BETTER_HARNESS_HOME directories from destructive overwrite.
+# Pre-flight: protect non-empty unmanaged DEVCRAFT_HOME directories from destructive overwrite.
 if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
-  echo "install.sh: BETTER_HARNESS_HOME exists and is not a directory: $INSTALL_DIR" >&2
+  echo "install.sh: DEVCRAFT_HOME exists and is not a directory: $INSTALL_DIR" >&2
   exit 1
 fi
 if [[ -d "$INSTALL_DIR" ]]; then
@@ -272,11 +272,11 @@ if [[ "$LINK_PROTOCOLS" -eq 1 ]]; then
   fi
 fi
 
-# Provision BETTER_HARNESS_HOME safely (release copies via staging; dev symlinks shared asset dirs).
+# Provision DEVCRAFT_HOME safely (release copies via staging; dev symlinks shared asset dirs).
 mkdir -p "$INSTALL_DIR"
 RESOLVED_INSTALL="$(CDPATH="" cd "$INSTALL_DIR" && pwd -P)"
 if [[ "$RESOLVED_INSTALL" != "$SCRIPT_DIR" ]]; then
-  printf 'better-harness\n' > "$RESOLVED_INSTALL/$MANAGED_MARKER"
+  printf 'devcraft\n' > "$RESOLVED_INSTALL/$MANAGED_MARKER"
   if [[ "$MODE" == "release" ]]; then
     STAGE_DIR="$(mktemp -d "$RESOLVED_INSTALL/.staging.XXXXXX")"
     trap 'rm -rf "$STAGE_DIR"' EXIT
