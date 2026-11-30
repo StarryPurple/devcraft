@@ -21,7 +21,8 @@ usage() {
 Usage: install.sh [options]
   --mode release|dev       Sync assets to $BETTER_HARNESS_HOME and link (release, default),
                            or link directly from this checkout (dev)
-  --only <csv>             Comma-separated pillars to install: docs,codebase,env,harness (default: all)
+  --all                    Install all pillars: docs,codebase,env,harness (default)
+  --only <csv>             Comma-separated pillars to install: docs,codebase,env,harness
   --claude                 Also link skills into ~/.claude/skills
   --codex                  Also link skills into ~/.codex/skills
   --protocols              Also link protocols/ into ~/.config/better-harness/protocols
@@ -39,6 +40,10 @@ while [[ $# -gt 0 ]]; do
       }
       MODE="$2"
       shift 2
+      ;;
+    --all)
+      ONLY_SPEC=""
+      shift
       ;;
     --only)
       [[ $# -ge 2 ]] || {

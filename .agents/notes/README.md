@@ -1,6 +1,6 @@
 # Agent Notes
 
-An Agent Note records a durable decision or proposal that affects this repository—the rationale, alternatives rejected, consequences, and verification that code and reference docs do not carry. Exact mechanical rules (`BD030`–`BD033`) are defined in [docs/check-spec.md](../../docs/check-spec.md).
+An Agent Note records a durable decision or proposal that affects this repository—the rationale, alternatives rejected, consequences, and verification that code and reference docs do not carry. Exact mechanical rules (`BD030`–`BD033`) are defined in [docs/check-spec.md](../../docs/docs-spec.md).
 
 ## Layout and naming
 
@@ -29,7 +29,7 @@ Exact line-3 `Status:` forms (`BD031`):
 - `implemented/`: `Status: implemented`
 - `rejected/`: `Status: rejected — <non-whitespace reason>` (using U+2014 em-dash; trailing `— <reason>` is rejected on `proposed/` and `implemented/`)
 
-Required `##` sections (`BD032`) and forbidden proposal-era headings in `implemented/` (`BD033`) are governed by [docs/check-spec.md](../../docs/check-spec.md).
+Required `##` sections (`BD032`) and forbidden proposal-era headings in `implemented/` (`BD033`) are governed by [docs/check-spec.md](../../docs/docs-spec.md).
 
 ## Supersession and deletion filter
 

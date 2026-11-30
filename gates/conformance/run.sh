@@ -845,7 +845,7 @@ sed -e 's/{{LANGUAGE_MODE}}/single-en/g' \
     -e 's/{{FEATURE_EMPIRICAL_RECORDS}}/true/g' \
     -e 's/{{FEATURE_ARCHIVE_SEAL}}/true/g' \
     -e 's/{{FEATURE_BUDGETS}}/false/g' \
-    "$REPO_ROOT/templates/core/docs-check.conf.tmpl" > "$R19/docs-check.conf"
+    "$REPO_ROOT/templates/docs/core/docs-check.conf.tmpl" > "$R19/docs-check.conf"
 sed -e 's/{{TITLE}}/Migration/g' \
     -e 's/{{SOURCE_HEAD_SHA}}/deadbeef/g' \
     -e 's/{{WORKING_TREE_STATUS}}/clean/g' \
@@ -863,26 +863,26 @@ sed -e 's/{{TITLE}}/Migration/g' \
     -e 's/{{REDIRECT_OR_NONE}}/none/g' \
     -e 's/{{CONCISE_REASON}}/obsolete/g' \
     -e '/{{OPTIONAL_/d' \
-    "$REPO_ROOT/templates/notes/migration-manifest.md.tmpl" > "$R19/.agents/notes/proposed/process/2026-11-24-doc-migration.md"
+    "$REPO_ROOT/templates/docs/notes/migration-manifest.md.tmpl" > "$R19/.agents/notes/proposed/process/2026-11-24-doc-migration.md"
 sed -e 's/{{TITLE}}/Sample/g' -e 's/{{PROBLEM_STATEMENT}}/P/g' -e 's/{{SHIPPED_REALITY_IN_PRESENT_TENSE}}/D/g' \
     -e 's/{{ALTERNATIVE_1}}/A/g' -e 's/{{WHY_IT_LOST}}/L/g' -e 's/{{WHAT_THE_TRADEOFF_BOUGHT_AND_COST}}/C/g' \
-    "$REPO_ROOT/templates/notes/implemented.md.tmpl" > "$R19/.agents/notes/implemented/architecture/2026-11-24-sample.md"
+    "$REPO_ROOT/templates/docs/notes/implemented.md.tmpl" > "$R19/.agents/notes/implemented/architecture/2026-11-24-sample.md"
 sed -e 's/{{TITLE}}/Finding/g' -e 's/{{QUESTION_OR_HYPOTHESIS_TESTED}}/H/g' -e 's/{{STUDY_ID}}/2026-11-study/g' \
     -e 's/{{COMMIT_SHA}}/abc1234/g' -e 's/{{CONFIG_REF}}/cfg/g' -e 's/{{COLLABORATOR_OR_NONE}}/none/g' \
     -e 's/{{CONCISE_OBSERVED_OUTCOME_AND_UNCERTAINTY}}/ok/g' -e 's/{{DISTILLED_VERDICT_IN_PRESENT_TENSE}}/V/g' \
     -e 's/{{CONCRETE_CHANGE_TO_NEXT_WORK_OR_PIPELINE}}/Next/g' -e 's/{{ALTERNATIVE_EXPLANATION_OR_PATH}}/Alt/g' \
     -e 's/{{WHY_REJECTED_OR_DEFERRED}}/Why/g' \
-    "$REPO_ROOT/templates/notes/concluded.md.tmpl" > "$R19/.agents/notes/concluded/architecture/2026-11-24-finding.md"
+    "$REPO_ROOT/templates/docs/notes/concluded.md.tmpl" > "$R19/.agents/notes/concluded/architecture/2026-11-24-finding.md"
 sed -e 's/{{TITLE}}/Trap/g' -e 's/{{ONE_LINE_VERDICT}}/too slow/g' -e 's/{{PROBLEM_STATEMENT}}/P/g' \
     -e 's/{{ORIGINAL_PROPOSAL_FROZEN}}/Prop/g' -e 's/{{CHOSEN_PATH_OR_REASON}}/Fast/g' \
     -e 's/{{WHY_THIS_PROPOSAL_LOST_AND_REMAINS_A_TEMPTING_TRAP}}/Slow/g' \
-    "$REPO_ROOT/templates/notes/rejected.md.tmpl" > "$R19/.agents/notes/rejected/architecture/2026-11-24-trap.md"
+    "$REPO_ROOT/templates/docs/notes/rejected.md.tmpl" > "$R19/.agents/notes/rejected/architecture/2026-11-24-trap.md"
 sed -e 's/{{STUDY_ID}}/2026-11-study/g' -e 's/{{STUDY_TITLE}}/Baseline/g' -e 's/{{START_YYYY_MM_DD}}/2026-11-24/g' \
     -e 's/{{COMMIT_SHA}}/abc1234/g' -e 's/{{EXTERNAL_STORAGE_URI_OR_PATH}}/s3/g' \
     -e 's/{{PERMISSION_CLEARANCE_AND_EXPIRY_POLICY}}/cleared/g' -e 's/{{RUN_YYYY_MM_DD}}/2026-11-24/g' \
     -e 's/{{RUN_ID}}/r1/g' -e 's/{{CONFIG_OR_SHA}}/c1/g' -e 's/{{METRIC_OR_FINDING}}/0.9/g' \
     -e 's/{{LIMITS_OR_ADVICE}}/none/g' -e 's/{{DOCS_CHECK_COMMAND}}/.\/scripts\/check-docs.sh/g' \
-    "$REPO_ROOT/templates/notes/record-study-README.md.tmpl" > "$R19/.agents/records/2026-11-study/README.md"
+    "$REPO_ROOT/templates/docs/notes/record-study-README.md.tmpl" > "$R19/.agents/records/2026-11-study/README.md"
 printf '# Docs AGENTS\n' > "$R19/docs/AGENTS.md"
 sed -e 's/{{PROBLEM_STATEMENT_AND_DOMAIN}}/Objective/g' -e 's/{{SYMBOL}}/x/g' \
     -e 's/{{DEFINITION}}/State/g' -e 's/{{CONSTRAINTS}}/finite/g' \
@@ -892,11 +892,11 @@ sed -e 's/{{PROBLEM_STATEMENT_AND_DOMAIN}}/Objective/g' -e 's/{{SYMBOL}}/x/g' \
     -e 's/{{MECHANISM_DECOMPOSITION_DERIVATIONS_AND_INVARIANTS}}/Two-stage solver/g' \
     -e 's/{{THEORY_EVIDENCE_OWNER}}/Alice/g' \
     -e 's/{{THEORY_EVIDENCE_DESTINATION}}/.agents\/notes\/concluded\/ and .agents\/records\//g' \
-    "$REPO_ROOT/templates/research/theory.md.tmpl" > "$R19/docs/theory.md"
+    "$REPO_ROOT/templates/docs/research/theory.md.tmpl" > "$R19/docs/theory.md"
 sed -e 's/{{PROJECT_NAME}}/Demo/g' \
     -e 's/{{OPTIONAL_ACTIVE_TASKS}}/- [ ] Build solver — @alice — [note](.agents\/notes\/proposed\/process\/2026-11-24-doc-migration.md)/g' \
     -e 's/{{OPTIONAL_UP_NEXT_TASKS}}/- [ ] Run benchmark/g' \
-    "$REPO_ROOT/templates/planning/ROADMAP.md.tmpl" > "$R19/ROADMAP.md"
+    "$REPO_ROOT/templates/docs/planning/ROADMAP.md.tmpl" > "$R19/ROADMAP.md"
 "$GATE" --root "$R19" --seal >/dev/null
 commit_all "$R19" "instantiated templates"
 assert_pass "pass_live_template_instantiation" "$GATE" --root "$R19"
@@ -915,22 +915,22 @@ mkdir -p "$R19B/docs"
 sed -e 's/{{LANGUAGE_MODE}}/i18n-en-zh/g' -e 's/{{LANGUAGE_PRIMARY}}/en/g' \
     -e 's/{{FEATURE_NOTES}}/false/g' -e 's/{{FEATURE_EMPIRICAL_RECORDS}}/false/g' \
     -e 's/{{FEATURE_ARCHIVE_SEAL}}/false/g' -e 's/{{FEATURE_BUDGETS}}/false/g' \
-    "$REPO_ROOT/templates/core/docs-check.conf.tmpl" > "$R19B/docs-check.conf"
+    "$REPO_ROOT/templates/docs/core/docs-check.conf.tmpl" > "$R19B/docs-check.conf"
 sed -e 's/{{PROJECT_ONE_LINE_SUMMARY}}/Lean demo./g' -e 's/{{REPO_LAYOUT_TREE}}/docs\//g' \
     -e 's/{{BUILD_AND_TEST_COMMANDS}}/true/g' -e 's/{{DOCS_CHECK_COMMAND}}/.\/scripts\/check-docs.sh/g' \
     -e 's/{{OPTIONAL_THEORY_RULE}}/- **Theoretical architecture**: read [docs\/theory.md](docs\/theory.md) before changing model assumptions./g' \
     -e 's/{{OPTIONAL_ROADMAP_RULE}}/- **Short-term roadmap**: [ROADMAP.md](ROADMAP.md) holds agreed tasks only; agents require explicit authorization to add rows./g' \
     -e '/{{OPTIONAL_/d' \
-    "$REPO_ROOT/templates/core/AGENTS.md.tmpl" > "$R19B/AGENTS.md"
+    "$REPO_ROOT/templates/docs/core/AGENTS.md.tmpl" > "$R19B/AGENTS.md"
 sed -e 's/{{PROJECT_NAME}}/LeanDemo/g' -e 's/{{DELIVERABLE_AUTHORITY}}/code and tests/g' \
     -e 's/{{NON_CODE_AUTHORITIES}}/proofs/g' -e 's/{{LANGUAGE_MODE}}/i18n-en-zh/g' \
     -e 's/{{LANGUAGE_PRIMARY}}/en/g' \
     -e 's/{{OPTIONAL_THEORY_TIER_ROW}}/| `docs\/theory.md` | Living theoretical formulation | Shipped code status |/g' \
     -e 's/{{OPTIONAL_ROADMAP_TIER_ROW}}/| `ROADMAP.md` | Agreed near-term tasks | Unagreed proposals |/g' \
     -e '/{{OPTIONAL_/d' \
-    "$REPO_ROOT/templates/core/docs-AGENTS.md.tmpl" > "$R19B/docs/AGENTS.md"
+    "$REPO_ROOT/templates/docs/core/docs-AGENTS.md.tmpl" > "$R19B/docs/AGENTS.md"
 printf '\n' >> "$R19B/docs/AGENTS.md"
-cat "$REPO_ROOT/templates/i18n/i18n-en-zh.md.tmpl" >> "$R19B/docs/AGENTS.md"
+cat "$REPO_ROOT/templates/docs/i18n/i18n-en-zh.md.tmpl" >> "$R19B/docs/AGENTS.md"
 sed -e 's/{{PROBLEM_STATEMENT_AND_DOMAIN}}/Lean objective/g' -e 's/{{SYMBOL}}/y/g' \
     -e 's/{{DEFINITION}}/Output/g' -e 's/{{CONSTRAINTS}}/real/g' \
     -e 's/{{ASSUMPTION_NAME}}/Convex/g' -e 's/{{ASSUMPTION_STATEMENT}}/Convex loss/g' \
@@ -939,14 +939,14 @@ sed -e 's/{{PROBLEM_STATEMENT_AND_DOMAIN}}/Lean objective/g' -e 's/{{SYMBOL}}/y/
     -e 's/{{MECHANISM_DECOMPOSITION_DERIVATIONS_AND_INVARIANTS}}/Single-stage/g' \
     -e 's/{{THEORY_EVIDENCE_OWNER}}/Bob/g' \
     -e 's/{{THEORY_EVIDENCE_DESTINATION}}/issue tracker and git commits/g' \
-    "$REPO_ROOT/templates/research/theory.md.tmpl" > "$R19B/docs/theory.md"
+    "$REPO_ROOT/templates/docs/research/theory.md.tmpl" > "$R19B/docs/theory.md"
 printf '# 理论架构\n' > "$R19B/docs/theory.zh.md"
 th_sha="$(hash_file "$R19B/docs/theory.md")"
 printf 'source: docs/theory.md\ntarget: docs/theory.zh.md\nsource_sha256: %s\n' "$th_sha" > "$R19B/docs/theory.i18n.yaml"
 sed -e 's/{{PROJECT_NAME}}/LeanDemo/g' \
     -e 's/{{OPTIONAL_ACTIVE_TASKS}}/- [ ] Verify bound\n  验证上界/g' \
     -e '/{{OPTIONAL_UP_NEXT_TASKS}}/d' \
-    "$REPO_ROOT/templates/planning/ROADMAP.md.tmpl" > "$R19B/ROADMAP.md"
+    "$REPO_ROOT/templates/docs/planning/ROADMAP.md.tmpl" > "$R19B/ROADMAP.md"
 commit_all "$R19B" "lean bilingual scaffold"
 assert_pass "pass_lean_bilingual_scaffold" "$GATE" --root "$R19B"
 if ! grep -rn '{{' "$R19B" --exclude-dir=.git >/dev/null 2>&1; then

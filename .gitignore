@@ -1,0 +1,9 @@
+.agents/scratch/
+.better-env/
+.env.local
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+!.env.example

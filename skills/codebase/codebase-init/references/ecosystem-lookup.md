@@ -18,7 +18,7 @@ This table provides modern idiomatic starting points for common stacks. It is **
 
 | Language | Formatter | Linter & Types | Boundary / Dead Code | Native Config & Task Home |
 | :--- | :--- | :--- | :--- | :--- |
-| **Bash / Shell** *(kit reference)* | `shfmt` | `bash -n`, `shellcheck` | Custom hygiene / suppression check (`reference/bash/check-bash.sh`) | `.editorconfig`, `.shellcheckrc`, `scripts/` |
+| **Bash / Shell** *(harness gate)* | `shfmt` | `bash -n`, `shellcheck` | Custom hygiene / suppression check (`$BETTER_HARNESS_HOME/gates/check-bash.sh`) | `.editorconfig`, `.shellcheckrc`, `scripts/` |
 | **TypeScript / JS** | `oxfmt` or `biome` (or `prettier`) | `oxlint` (type-aware) or `biome`, `tsc --noEmit` | `dependency-cruiser`, `knip`, workspace boundaries | `package.json`, `.oxlintrc.json` / `biome.json`, `tsconfig.json` |
 | **Python** | `ruff format` | `ruff check`, `pyright` / `mypy` / `ty` | `tach`, `import-linter`, `vulture` | `pyproject.toml`, `uv.lock`, `tach.toml` |
 | **Rust** | `rustfmt` (`cargo fmt`) | `cargo clippy -- -D warnings`, `rustc` | Cargo workspace crates & visibility, `cargo-deny`, `cargo-udeps` | `Cargo.toml`, `rustfmt.toml`, `clippy.toml`, `rust-toolchain.toml`, `xtask` / `justfile` |

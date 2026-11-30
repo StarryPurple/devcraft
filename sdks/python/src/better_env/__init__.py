@@ -84,18 +84,20 @@ def require_path(
     repo_root: str | Path = ".",
     profile: str | None = None,
     profile_file: str | Path | None = None,
+    verify_hash: bool = False,
 ) -> Path:
-    """Resolve a required file or directory resource path or raise BetterEnvError."""
-    resolver = Resolver.from_repo(
+    """Resolve a required file or directory resource path or raise BetterEnvError(BE010)."""
+    resolver = Resolver(
         Path(repo_root),
-        profile=profile,
+        profile_name=profile,
         profile_file=Path(profile_file) if profile_file is not None else None,
     )
-    value = resolver.require(resource_id)
-    if not isinstance(value, Path):
+    value = resolver.get_path(resource_id, verify_hash=verify_hash)
+    if value is None:
         raise BetterEnvError(
-            "BE002",
-            f"resource '{resource_id}' resolved to {type(value).__name__}, expected Path",
+            "BE010",
+            f"resource '{resource_id}' is not bound in the active profile",
+            resource_id,
         )
     return value
 
@@ -106,19 +108,12 @@ def optional_path(
     repo_root: str | Path = ".",
     profile: str | None = None,
     profile_file: str | Path | None = None,
+    verify_hash: bool = False,
 ) -> Path | None:
     """Resolve an optional file or directory resource path, returning None if unbound."""
-    resolver = Resolver.from_repo(
+    resolver = Resolver(
         Path(repo_root),
-        profile=profile,
+        profile_name=profile,
         profile_file=Path(profile_file) if profile_file is not None else None,
     )
-    value = resolver.optional(resource_id)
-    if value is None:
-        return None
-    if not isinstance(value, Path):
-        raise BetterEnvError(
-            "BE002",
-            f"resource '{resource_id}' resolved to {type(value).__name__}, expected Path",
-        )
-    return value
+    return resolver.get_path(resource_id, verify_hash=verify_hash)
