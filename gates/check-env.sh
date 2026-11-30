@@ -29,7 +29,7 @@ if [[ $# -eq 0 ]]; then
   set -- validate-contract --repo-root .
 else
   case "$1" in
-    validate-contract | doctor) ;;
+    validate-contract | doctor | resolve) ;;
     *)
       set -- validate-contract "$@"
       ;;

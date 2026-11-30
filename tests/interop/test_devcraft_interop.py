@@ -153,6 +153,12 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertTrue(
                 (fake_home / ".local" / "share" / "devcraft" / "docs" / "tooling-grill.md").is_file()
             )
+            # Runtime sync must strip repo-development test suites from DEVCRAFT_HOME.
+            runtime_home = fake_home / ".local" / "share" / "devcraft"
+            self.assertFalse((runtime_home / "gates" / "conformance").exists())
+            self.assertFalse((runtime_home / "gates" / "test-check-bash.sh").exists())
+            self.assertFalse((runtime_home / "sdks" / "python" / "tests").exists())
+            self.assertTrue((runtime_home / "sdks" / "python" / "src" / "better_env" / "__init__.py").is_file())
 
             # Re-install with --only docs,devcraft must prune codebase/env links but keep foreign link.
             res_only = subprocess.run(
@@ -287,7 +293,11 @@ class TestDevcraftInterop(unittest.TestCase):
                 "[resources.dataset_root]\n"
                 'type = "directory"\n'
                 "required = false\n"
-                "sensitive = false\n",
+                "sensitive = false\n\n"
+                "[resources.api_secret]\n"
+                'type = "string"\n'
+                "required = false\n"
+                "sensitive = true\n",
                 encoding="utf-8",
             )
             (repo / "run.sh").write_text(
@@ -323,18 +333,77 @@ class TestDevcraftInterop(unittest.TestCase):
                 better_env.require_path("dataset_root", repo_root=repo)
             self.assertEqual(ctx.exception.code, "BE010")
 
-            # Bound dataset_root resolves cleanly.
+            # Bound dataset_root resolves cleanly even when an unrelated resource has a broken binding.
             data_dir = Path(tmp) / "data"
             data_dir.mkdir()
             better_env.write_profile_atomic(
                 repo / ".better-env" / "profiles" / "default.toml",
-                f'schema_version = 1\n[bindings.dataset_root]\nstrategy = "local-path"\npath = "{data_dir}"\n',
+                'schema_version = 1\n'
+                f'[bindings.dataset_root]\nstrategy = "local-path"\npath = "{data_dir}"\n'
+                f'[bindings.api_secret]\nstrategy = "local-path"\npath = "{data_dir}"\n',
                 anchor=repo,
             )
             self.assertEqual(
                 better_env.require_path("dataset_root", repo_root=repo),
                 data_dir.resolve(),
             )
+            self.assertEqual(
+                better_env.optional_path("dataset_root", repo_root=repo),
+                data_dir.resolve(),
+            )
+
+            # gates/check-env.sh resolve prints bound path and refuses sensitive/string resources.
+            res_ok = subprocess.run(
+                [str(REPO_ROOT / "gates" / "check-env.sh"), "resolve", "dataset_root", "--repo-root", str(repo)],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_ok.returncode, 0, msg=res_ok.stderr)
+            self.assertEqual(res_ok.stdout.strip(), str(data_dir.resolve()))
+
+            secret_val = "sk-must-never-leak-resolve-999"
+            secret_env = dict(os.environ, MY_SECRET=secret_val)
+            better_env.write_profile_atomic(
+                repo / ".better-env" / "profiles" / "default.toml",
+                'schema_version = 1\n'
+                f'[bindings.dataset_root]\nstrategy = "local-path"\npath = "{data_dir}"\n'
+                '[bindings.api_secret]\nstrategy = "ambient"\nvar = "MY_SECRET"\n',
+                anchor=repo,
+            )
+            res_sec = subprocess.run(
+                [str(REPO_ROOT / "gates" / "check-env.sh"), "resolve", "api_secret", "--repo-root", str(repo)],
+                cwd=repo,
+                env=secret_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_sec.returncode, 0)
+            self.assertNotIn(secret_val, res_sec.stdout)
+            self.assertNotIn(secret_val, res_sec.stderr)
+
+            # Bound optional path pointing to a missing directory must fail closed with BE015.
+            missing_dir = Path(tmp) / "does-not-exist"
+            better_env.write_profile_atomic(
+                repo / ".better-env" / "profiles" / "default.toml",
+                f'schema_version = 1\n[bindings.dataset_root]\nstrategy = "local-path"\npath = "{missing_dir}"\n',
+                anchor=repo,
+            )
+            with self.assertRaises(better_env.BetterEnvError) as missing_ctx:
+                better_env.optional_path("dataset_root", repo_root=repo)
+            self.assertEqual(missing_ctx.exception.code, "BE015")
+
+            # validate-contract accepts --no-git cleanly.
+            val_nogit = subprocess.run(
+                [str(REPO_ROOT / "gates" / "check-env.sh"), "validate-contract", "--repo-root", str(repo), "--no-git"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(val_nogit.returncode, 0, msg=val_nogit.stderr)
 
             # Invalid env-contract.toml fails check-env.sh non-zero.
             (repo / "env-contract.toml").write_text(

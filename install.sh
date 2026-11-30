@@ -283,6 +283,9 @@ if [[ "$RESOLVED_INSTALL" != "$SCRIPT_DIR" ]]; then
     for asset_dir in "${ASSET_DIRS[@]}"; do
       cp -R "$SCRIPT_DIR/$asset_dir" "$STAGE_DIR/$asset_dir"
     done
+    # Strip repo-development test suites from runtime DEVCRAFT_HOME sync.
+    rm -rf "$STAGE_DIR/gates/conformance" "$STAGE_DIR/gates/test-check-bash.sh" "$STAGE_DIR/sdks/python/tests"
+    find "$STAGE_DIR" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
     for asset_dir in "${ASSET_DIRS[@]}"; do
       rm -rf "${RESOLVED_INSTALL:?}/${asset_dir}"
       mv "$STAGE_DIR/$asset_dir" "$RESOLVED_INSTALL/$asset_dir"

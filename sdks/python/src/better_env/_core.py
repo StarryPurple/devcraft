@@ -18,7 +18,7 @@ import sys
 import tempfile
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -1363,6 +1363,111 @@ class Resolver:
             )
         return resolved
 
+    def resolve(
+        self, resource_id: str, *, verify_hash: bool = False
+    ) -> str | Path | None:
+        """Evaluate and resolve a single declared resource without tripping on unrelated bindings.
+
+        Explicitly bound optional resources fail closed (e.g. BE015 for a missing path)
+        rather than silently collapsing a broken binding into None.
+        """
+        if resource_id not in self.contract.resources:
+            raise BetterEnvError("BE002", "unknown resource id", resource_id)
+        spec = self.contract.resources[resource_id]
+
+        profile: Profile | None = None
+        if self.profile_path.exists():
+            profile = load_profile(self.profile_path)
+
+        binding = profile.bindings.get(resource_id) if profile is not None else None
+        if binding is None:
+            if spec.required:
+                raise BetterEnvError(
+                    "BE010", f"{resource_id}: missing local binding", resource_id
+                )
+            return None
+
+        base_root = self.repo_root
+        if profile is not None and profile.base_dir == "profile":
+            base_root = profile.source_path.parent
+
+        if binding.strategy == "local-path" and spec.resource_type == "string":
+            raise BetterEnvError(
+                "BE002",
+                f"{resource_id}: strategy local-path requires file or directory resource",
+                resource_id,
+            )
+
+        strict_spec = replace(spec, required=True)
+
+        if binding.strategy == "ambient":
+            assert binding.var is not None
+            val = self.env.get(binding.var)
+            if val is None or len(val) == 0:
+                raise BetterEnvError(
+                    "BE011",
+                    f"{resource_id}: ambient variable {binding.var} unset or empty",
+                    resource_id,
+                )
+            if spec.resource_type == "string":
+                return val
+            diag, path_val = self._validate_local_path(
+                resource_id, strict_spec, "ambient", val, base_root, verify_hash
+            )
+            if diag.severity == "error" or path_val is None:
+                raise BetterEnvError(
+                    diag.status, f"{resource_id}: {diag.detail}", resource_id
+                )
+            return path_val
+
+        if binding.strategy == "dotenv":
+            assert binding.file is not None and binding.key is not None
+            dotenv_path = _resolve_relative_path(binding.file, base_root)
+            if not dotenv_path.exists():
+                raise BetterEnvError(
+                    "BE012",
+                    f"{resource_id}: dotenv file missing: {dotenv_path.name}",
+                    resource_id,
+                )
+            parsed = parse_dotenv(dotenv_path)
+            val = parsed.get(binding.key)
+            if val is None or len(val) == 0:
+                raise BetterEnvError(
+                    "BE014",
+                    f"{resource_id}: dotenv key {binding.key} missing or empty",
+                    resource_id,
+                )
+            if spec.resource_type == "string":
+                return val
+            diag, path_val = self._validate_local_path(
+                resource_id, strict_spec, "dotenv", val, base_root, verify_hash
+            )
+            if diag.severity == "error" or path_val is None:
+                raise BetterEnvError(
+                    diag.status, f"{resource_id}: {diag.detail}", resource_id
+                )
+            return path_val
+
+        if binding.strategy == "local-path":
+            assert binding.path is not None
+            diag, path_val = self._validate_local_path(
+                resource_id,
+                strict_spec,
+                "local-path",
+                binding.path,
+                base_root,
+                verify_hash,
+            )
+            if diag.severity == "error" or path_val is None:
+                raise BetterEnvError(
+                    diag.status, f"{resource_id}: {diag.detail}", resource_id
+                )
+            return path_val
+
+        raise BetterEnvError(
+            "BE002", f"{resource_id}: unsupported strategy {binding.strategy}", resource_id
+        )
+
     def get_string(self, resource_id: str) -> str | None:
         if resource_id not in self.contract.resources:
             raise BetterEnvError("BE002", "unknown resource id", resource_id)
@@ -1371,8 +1476,7 @@ class Resolver:
             raise BetterEnvError(
                 "BE002", f"resource {resource_id} is not a string", resource_id
             )
-        values = self.load_all()
-        val = values.get(resource_id)
+        val = self.resolve(resource_id)
         return str(val) if val is not None else None
 
     def get_path(self, resource_id: str, *, verify_hash: bool = False) -> Path | None:
@@ -1383,8 +1487,7 @@ class Resolver:
             raise BetterEnvError(
                 "BE002", f"resource {resource_id} is not a path", resource_id
             )
-        values = self.load_all(verify_hash=verify_hash)
-        val = values.get(resource_id)
+        val = self.resolve(resource_id, verify_hash=verify_hash)
         return val if isinstance(val, Path) else None
 
 
@@ -1445,6 +1548,38 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_resolve(args: argparse.Namespace) -> int:
+    repo_root = Path(args.repo_root).resolve()
+    profile_file = Path(args.profile_file) if args.profile_file else None
+    try:
+        resolver = Resolver(
+            repo_root=repo_root,
+            profile_name=args.profile,
+            profile_file=profile_file,
+        )
+        if args.resource_id not in resolver.contract.resources:
+            raise BetterEnvError("BE002", "unknown resource id", args.resource_id)
+        spec = resolver.contract.resources[args.resource_id]
+        if spec.sensitive or spec.resource_type not in ("file", "directory"):
+            raise BetterEnvError(
+                "BE002",
+                f"refusing to print sensitive or non-path resource '{args.resource_id}'",
+                args.resource_id,
+            )
+        val = resolver.resolve(args.resource_id, verify_hash=args.verify_hash)
+        if val is None:
+            raise BetterEnvError(
+                "BE010",
+                f"{args.resource_id}: missing local binding",
+                args.resource_id,
+            )
+    except BetterEnvError as exc:
+        print(f"{exc.code} {exc.message}", file=sys.stderr)
+        return 1
+    print(str(val))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="better-env",
@@ -1460,6 +1595,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-root",
         default=os.environ.get("BETTER_ENV_REPO_ROOT", "."),
         help="Repository root directory",
+    )
+    p_val.add_argument(
+        "--no-git",
+        action="store_true",
+        help="Accepted for CLI compatibility; validate-contract is purely static",
     )
     p_val.set_defaults(func=_cmd_validate_contract)
 
@@ -1489,6 +1629,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="Emit status-only JSON report"
     )
     p_doc.set_defaults(func=_cmd_doctor)
+
+    p_res = sub.add_parser(
+        "resolve",
+        help="Resolve and print a single non-sensitive file or directory resource path",
+    )
+    p_res.add_argument("resource_id", help="Declared resource ID from env-contract")
+    p_res.add_argument(
+        "--repo-root",
+        default=os.environ.get("BETTER_ENV_REPO_ROOT", "."),
+        help="Repository root directory",
+    )
+    p_res.add_argument(
+        "--profile",
+        default=None,
+        help="Named local profile (overrides BETTER_ENV_PROFILE)",
+    )
+    p_res.add_argument(
+        "--profile-file", default=None, help="Explicit path to local profile file"
+    )
+    p_res.add_argument(
+        "--verify-hash", action="store_true", help="Verify sha256 on file resources"
+    )
+    p_res.set_defaults(func=_cmd_resolve)
 
     return parser
 
