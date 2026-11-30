@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Conformance test suite for reference/bash/check-bash.sh.
+# Conformance test suite for gates/check-bash.sh.
 # Creates isolated temp repositories to verify positive and negative fixtures for every rule.
 
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 GATE="$SCRIPT_DIR/check-bash.sh"
 
 TMP_ROOT="$(mktemp -d)"

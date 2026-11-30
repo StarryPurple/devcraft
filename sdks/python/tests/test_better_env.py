@@ -15,11 +15,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import better_env
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CHECK_DOCS_SCRIPT = REPO_ROOT / "scripts" / "check-docs.sh"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+CHECK_DOCS_SCRIPT = REPO_ROOT / "gates" / "check-docs.sh"
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -551,7 +551,7 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
 
             for skill_name in ("env-bind", "env-doctor"):
                 shutil.copytree(
-                    REPO_ROOT / "skills" / skill_name,
+                    REPO_ROOT / "skills" / "env" / skill_name,
                     repo / ".agents" / "skills" / skill_name,
                 )
 
@@ -678,9 +678,16 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "reverse order fixture")
 
-            py_cli = str(REPO_ROOT / "reference" / "python" / "better_env.py")
+            sdk_env = dict(os.environ)
+            sdk_src = str(Path(__file__).resolve().parents[1] / "src")
+            sdk_env["PYTHONPATH"] = (
+                f"{sdk_src}{os.pathsep}{sdk_env['PYTHONPATH']}"
+                if sdk_env.get("PYTHONPATH")
+                else sdk_src
+            )
             val_proc = subprocess.run(
-                [sys.executable, py_cli, "validate-contract", "--repo-root", str(repo)],
+                [sys.executable, "-m", "better_env", "validate-contract", "--repo-root", str(repo)],
+                env=sdk_env,
                 capture_output=True,
                 text=True,
                 check=False,
@@ -688,7 +695,8 @@ class TestThreeWayCoexistenceFixtures(unittest.TestCase):
             self.assertEqual(val_proc.returncode, 0, msg=val_proc.stderr)
 
             doc_proc = subprocess.run(
-                [sys.executable, py_cli, "doctor", "--repo-root", str(repo), "--json"],
+                [sys.executable, "-m", "better_env", "doctor", "--repo-root", str(repo), "--json"],
+                env=sdk_env,
                 capture_output=True,
                 text=True,
                 check=False,
