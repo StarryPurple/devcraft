@@ -1,6 +1,6 @@
 # better-env (Python SDK)
 
-Zero-dependency Python 3.11+ implementation of the `better-env` local-resource contract validator and two-phase resolver, distributed from `StarryPurple/devcraft`.
+Python 3.10+ implementation (zero dependencies on Python 3.11+, `tomli` backport on Python 3.10) of the `better-env` local-resource contract validator and two-phase resolver, distributed from `StarryPurple/devcraft`.
 
 ## Install
 

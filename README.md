@@ -8,7 +8,7 @@ Language-agnostic engineering harness and provider-agnostic agent protocols—un
 | :--- | :--- | :--- |
 | **Deterministic Gates** | `gates/` | Standalone CLI & `.pre-commit-hooks.yaml` script hooks: `check-docs.sh`, `check-bash.sh`, `check-env.sh` |
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
-| **Language SDKs** | `sdks/python/` | Zero-dependency Python 3.11+ `better-env` package (`#subdirectory=sdks/python`) |
+| **Language SDKs** | `sdks/python/` | Python 3.10+ `better-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
 | **Templates** | `templates/{docs,codebase,env}/` | Composable starter contracts and dotfiles grouped by pillar |
 | **Agent Skills** | `skills/{docs,codebase,env,devcraft}/` | 13 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
 | **Soft Protocols** | `protocols/` | Provider-agnostic human-reporting and cross-model collaboration standards (ready for `herdr` and multi-provider runners) |
@@ -39,7 +39,7 @@ repos:
 
 All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Every gate also runs directly as a standalone local CLI for offline or containerized CI.
 
-### 3. Consume `better-env` in Python 3.11+ Repositories
+### 3. Consume `better-env` in Python 3.10+ Repositories
 
 ```bash
 pip install "better-env @ git+https://github.com/StarryPurple/devcraft.git@<commit-sha>#subdirectory=sdks/python"

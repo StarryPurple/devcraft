@@ -41,7 +41,11 @@ class TestDevcraftInterop(unittest.TestCase):
         pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
         sdk_version = pyproject["project"]["version"]
         self.assertEqual(sdk_version, better_env.__version__)
-        self.assertEqual(pyproject["project"]["dependencies"], [])
+        self.assertEqual(pyproject["project"]["requires-python"], ">=3.10")
+        self.assertEqual(
+            pyproject["project"]["dependencies"],
+            ['tomli>=2.0.1; python_version < "3.11"'],
+        )
 
         # Readme referenced by pyproject.toml must exist inside sdks/python/ (no parent traversal).
         readme = pyproject["project"]["readme"]

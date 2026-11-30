@@ -16,11 +16,20 @@ import stat
 import subprocess
 import sys
 import tempfile
-import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
+
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    try:
+        import tomli as tomllib  # type: ignore[import-not-found]
+    except ModuleNotFoundError as exc:
+        raise ImportError(
+            "better-env requires Python 3.11+ (stdlib tomllib) or 'tomli' on Python 3.10"
+        ) from exc
 
 SCHEMA_VERSION = 1
 RESOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")

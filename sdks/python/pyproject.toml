@@ -5,10 +5,10 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "better-env"
 version = "0.1.0"
-description = "Zero-dependency local-resource contract validator and deterministic resolver from devcraft"
+description = "Local-resource contract validator and deterministic resolver from devcraft"
 readme = "README.md"
-requires-python = ">=3.11"
-dependencies = []
+requires-python = ">=3.10"
+dependencies = ['tomli>=2.0.1; python_version < "3.11"']
 
 [project.scripts]
 better-env = "better_env:main"
