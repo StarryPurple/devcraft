@@ -63,6 +63,10 @@ Output format:
 
 Execute the exact 5-step priority audit and trust-boundary rules above in a read-only pass (running base-revision read-only check/test commands where safe), label the report `self-audit (no fresh subagent available)`, and highlight any behavioral claims that require human or runtime confirmation.
 
+### Mode C — Embedded leaf mode (when invoked inside `relay-review`)
+
+When `relay-review` embeds this skill's 5-step priority rubric inside a `[DEVCRAFT-RELAY-ENVELOPE]`, execute the checks directly in the current read-only process—do **not** spawn nested subagents or ask interactive human questions, and return output matching the envelope's schema.
+
 ## Handling findings
 
 - Present ranked findings, verified command output, unverified items, and candidate sensors cleanly.

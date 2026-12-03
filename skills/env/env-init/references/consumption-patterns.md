@@ -9,7 +9,7 @@
 
 Best for Python, TypeScript, Go, or Rust repositories without an existing config framework.
 
-- **How it works**: place one minimal owning module (e.g., `src/<pkg>/env.py`, starting additively from `templates/minimal-resolver-example.py` or a language-native equivalent in TypeScript/Go/Rust/Bash) tailored to the repository's pinned runtime version, linter rules, and active contract features (failing closed on unsupported strategies or fields). Do not blindly copy the full 1,500-line reference oracle when only a subset of features is needed.
+- **How it works**: on Python 3.10+, install `devcraft-env` (`#subdirectory=sdks/python`) with a thin re-export adapter (`src/<pkg>/env.py`), or start additively from `$DEVCRAFT_HOME/templates/env/minimal-resolver-example.py` (or a language-native equivalent in TypeScript/Go/Rust/Bash) tailored to the repository's pinned runtime version, linter rules, and active contract features (failing closed on unsupported strategies or fields).
 - **Dotenv parity**: if `dotenv` bindings are enabled, use a single data-only dotenv parser (never shell `source`); omit dotenv parsing if unused and reject `strategy = "dotenv"` explicitly.
 - **Headless / SLURM parity**: expose a CLI doctor entrypoint from the same module (e.g., `python -m <pkg>.env doctor`) runnable at the top of `sbatch` jobs and container entrypoints.
 
@@ -17,7 +17,7 @@ Best for Python, TypeScript, Go, or Rust repositories without an existing config
 
 Best for brownfield research repositories already structured around Hydra, Kedro, or Pydantic settings.
 
-- **Hydra / OmegaConf**: keep `env-contract.toml` as the canonical resource contract; generate or verify the gitignored `conf/local/` override or OmegaConf resolver hook from the active `.better-env/profiles/<name>.toml` so training entrypoints consume `${env_resource:...}` or `paths.*` through Hydra without duplicating secret values into committed configs.
+- **Hydra / OmegaConf**: keep `.config/devcraft.toml` (`[env]`) as the canonical resource contract; generate or verify the gitignored `conf/local/` override or OmegaConf resolver hook from the active `.devcraft/profiles/<name>.toml` so training entrypoints consume `${env_resource:...}` or `paths.*` through Hydra without duplicating secret values into committed configs.
 - **Kedro**: bind `conf/local/catalog.yml` and `conf/local/credentials.yml` from the local profile while keeping `conf/base/` free of machine paths and secrets.
 - **`pydantic-settings`**: back the single `Settings` owner with the profile resolver so `ambient`, `dotenv`, and `local-path` strategies follow identical precedence in runtime and `env-doctor`.
 
@@ -27,14 +27,14 @@ Best for polyglot repositories, shell pipelines, or compiled binaries that only 
 
 - **How it works**: a thin runner invokes the single resolver, exports only the contract's `consumer_key` variables into the child process environment in memory (never printing values to stdout/stderr or passing secrets as CLI arguments), and execs the workload command.
 - **Existing `direnv` / `mise`**: preserve existing `.envrc` or `mise.toml`; avoid clobbering user-managed global exports.
-- **Limitation**: if application code reads arbitrary undocumented env vars outside `env-contract.toml`, `env-doctor` cannot validate them—pair with a single config owner or documented `consumer_key` contract.
+- **Limitation**: if application code reads arbitrary undocumented env vars outside `.config/devcraft.toml` `[env]`, `env-doctor` cannot validate them—pair with a single config owner or documented `consumer_key` contract.
 
 ## Pattern D — Opt-in workspace symlinks (legacy fixed-path consumers)
 
-Best for brownfield repos or third-party evaluation scripts that hardcode relative paths (e.g., `./data/eval` or `./checkpoints/base`) and cannot be refactored immediately.
+Best for brownfield repos or third-party evaluation scripts that hardcode relative paths (`./data/eval` or `./checkpoints/base`) and cannot be refactored immediately.
 
-- **How it works**: declare `symlink_path` on `file` or `directory` resources in `env-contract.toml`, add every `symlink_path` to `.gitignore`, and let `env-bind` create/update the symlink pointing to the resolved `local-path`.
+- **How it works**: declare `symlink_path` on `file` or `directory` resources in `.config/devcraft.toml` (`[env.resources.<id>]`), add every `symlink_path` to `.gitignore`, and let `env-bind` create/update the symlink pointing to the resolved `local-path`.
 - **Mandatory guardrails**:
   - Opt-in only; document POSIX / Windows Developer Mode caveat clearly.
-  - Reject any `symlink_path` that escapes the repository root, overwrites a tracked regular file, or enters immutable archive/evidence directories (such as `.agents/notes/` or `.agents/records/`).
+  - Reject any `symlink_path` that escapes the repository root, overwrites a tracked regular file, or enters immutable archive/evidence directories (`.agents/notes/` or `.agents/records/`).
   - Never use symlinks for secret-bearing files.

@@ -1,4 +1,4 @@
-"""CLI entrypoint for `python3 -m better_env`."""
+"""CLI entrypoint for `python3 -m devcraft_env`."""
 
 from __future__ import annotations
 

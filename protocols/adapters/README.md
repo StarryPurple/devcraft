@@ -1,9 +1,22 @@
-# Orchestrator & Client Adapters
+# Orchestrator & Client Adapters (`protocols/adapters/`)
 
-Thin, tool-specific integration notes for injecting `protocols/` and `skills/` into multi-agent runners and coding clients (such as `herdr`, Claude Code, Codex CLI, or Antigravity).
+Verified client integration mechanics for mounting Set A human-reporting preferences and invoking Set B `relay-*` skills without cross-contaminating foreground and background sessions.
 
-## Rules
+## Dual-Track Delivery Rules
 
-- Keep protocol prose in `../communication/` and `../collaboration/` as the single source of truth; adapters only specify how a tool discovers, mounts, or includes those files.
-- Add an adapter directory (e.g., `herdr/`) only when that orchestrator is actively configured and verified—do not commit speculative config schemas.
-- Verify per-client skill discovery paths and symlink handling on the actual target environment whenever adding a new runner.
+1. **Keep canonical protocol prose in `../communication/` and `../collaboration/`**: client files never duplicate full protocol documents.
+2. **Track 1 — Foreground Human Managed Block (`<=15` lines)**:
+   - Written **only** by explicit `devcraft-worker-bind` invocation into user-selected global instruction files using idempotent markers `<!-- begin:devcraft-human -->` and `<!-- end:devcraft-human -->`.
+   - Contains only rendered `[human]` preferences (`worker.toml`) plus the `[DEVCRAFT-RELAY-ENVELOPE]` scope exemption line; never includes `[runners]` or multi-agent orchestration rules.
+   - Recorded in `worker.toml` (`managed_targets`) before each target write so `devcraft-worker-bind --unbind` strips owned blocks cleanly while preserving all surrounding user text.
+3. **Track 2 — Call-Time Handoff Envelope**:
+   - `relay-review`, `relay-council`, and `relay-dispatch` assemble `[DEVCRAFT-RELAY-ENVELOPE]` dynamically at invocation time with zero ambient global prompt tax.
+
+## Client-Specific Surface Notes
+
+| Client | Skill Discovery Path | Global Instruction Surface & Gotchas | Explicit-Only Skill Guard |
+| :--- | :--- | :--- | :--- |
+| **Claude Code** | `~/.claude/skills/<name>/SKILL.md` (`install.sh --claude`) | `~/.claude/CLAUDE.md`. Subagents may inherit `CLAUDE.md` unless `omitClaudeMd` is set; `[DEVCRAFT-RELAY-ENVELOPE]` guard neutralizes conversational preferences in `claude -p` runs. | Frontmatter `disable-model-invocation: true` in `SKILL.md` |
+| **Codex CLI** | `${CODEX_HOME:-~/.codex}/skills/<name>/SKILL.md` (`install.sh --codex`) | `${CODEX_HOME:-~/.codex}/AGENTS.md`. A non-empty `AGENTS.override.md` in the same directory shadows `AGENTS.md`—`bind_worker.py` checks and warns before writing. | `agents/openai.yaml` with `policy.allow_implicit_invocation: false` |
+| **Antigravity** | `~/.agents/skills/<name>/SKILL.md` (default `install.sh` target) | `~/.gemini/GEMINI.md` (or `~/.gemini/config/`). Workspace `AGENTS.md` overrides global preferences automatically. | Explicit user invocation (`/<skill-name>`) + narrow trigger descriptions |
+| **External Runners (`herdr`, custom)** | Consumes `$DEVCRAFT_HOME/protocols/` directly | Injects role prompts per worker process without mutating `$HOME` client files. | Controlled by runner CLI |

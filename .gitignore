@@ -1,5 +1,5 @@
 .agents/scratch/
-.better-env/
+.devcraft/
 .env.local
 __pycache__/
 *.py[cod]

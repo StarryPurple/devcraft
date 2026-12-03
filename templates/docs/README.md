@@ -1,6 +1,6 @@
 # Composable Templates
 
-`doc-bootstrap` assembles target-repository contracts from these `.tmpl` building blocks based on the user's five discovery topics. Template files use `{{PLACEHOLDER}}` tokens and `.tmpl` extensions so they are instantiated into target repositories rather than parsed as live documentation here.
+`doc-bootstrap` and `env-init` assemble target-repository contracts from these `.tmpl` building blocks. Template files use `{{PLACEHOLDER}}` tokens and `.tmpl` extensions so they are instantiated into target repositories rather than parsed as live documentation here.
 
 ## Instantiation rules
 
@@ -8,15 +8,15 @@
 - Treat `core/AGENTS.md.tmpl` and `topology/subtree-AGENTS.md.tmpl` as scaffolding for missing files or sections: when an existing `AGENTS.md` or live subtree `**/AGENTS.md` already carries host commands, architecture links, or directory conventions, merge idempotently without overwriting unrelated sections.
 - Leave one blank line before an injected `###` or `##` section (such as `{{OPTIONAL_I18N_RULES}}`, `{{OPTIONAL_SUBMODULES_SECTION}}`, `{{OPTIONAL_THEORY_TRIAGE_SECTION}}`, or `{{OPTIONAL_ROADMAP_SEED_SECTION}}`).
 - For `ROADMAP.md.tmpl`, render zero or more confirmed task lines in `{{OPTIONAL_ACTIVE_TASKS}}` / `{{OPTIONAL_UP_NEXT_TASKS}}` (an empty board is valid; include `— @owner` and `[spec](path)` only when supplied).
-- For `theory.md.tmpl`, bind `{{THEORY_EVIDENCE_DESTINATION}}` to a destination valid under the repo's enabled features (never cite `.agents/notes/concluded/` when `feature_empirical_records=false`, or `.agents/notes/` when `feature_notes=false`).
-- Uncomment `budget=` lines in `docs-check.conf` only for files that exist when `feature_budgets=true`, `note_classes=` only when overriding the gate's default class set, and `hook_required=` / `hook_advisory=` only when approved during discovery (copying matching configs from `gates/optional/` when used).
+- For `theory.md.tmpl`, bind `{{THEORY_EVIDENCE_DESTINATION}}` to a destination valid under the repo's enabled features (never cite `.agents/notes/concluded/` when `features.empirical_records = false`, or `.agents/notes/` when `features.notes = false`).
+- In `<repo>/.config/devcraft.toml` (`../devcraft.toml.tmpl`), configure `[docs.budgets]` only for files that exist when `features.budgets = true`, `note_classes` only when overriding the default class set, and `hook_required` / `hook_advisory` only when approved during discovery (copying matching configs from `gates/optional/` when used).
 
 ## Inventory
 
+- **`../devcraft.toml.tmpl`**: Unified `[docs]` + `[env]` repository contract instantiated to `.config/devcraft.toml`.
 - **`core/`**:
   - `AGENTS.md.tmpl`: Root standing orders, layout, commands, and skill triggers.
   - `docs-AGENTS.md.tmpl`: Tier taxonomy (`Tier | Job | Does NOT belong there`), writing rules, and optional budget policy.
-  - `docs-check.conf.tmpl`: Line-oriented gate configuration.
 - **`i18n/`**:
   - `split-by-surface.md.tmpl`: Path-level language ownership section for `docs/AGENTS.md`.
   - `i18n-en-zh.md.tmpl`: Mirrored EN/ZH pairing contract and `.i18n.yaml` sidecar layout.

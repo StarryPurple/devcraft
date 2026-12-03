@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# better-codebase Bash reference baseline gate.
+# devcraft Bash reference baseline gate.
 # Enforces text hygiene, Bash syntax, strict-mode usage, suppression justification/ratchet,
 # lightweight secret detection, and optional shfmt/shellcheck checks with remediation diagnostics.
 # Prerequisites: bash (>= 4.4), POSIX awk/utilities, git (unless --no-git).
@@ -230,7 +230,7 @@ check_file() {
   IFS= read -r first_line <"$abs" || true
   if [[ "$first_line" =~ ^#!.*bash ]]; then
     if ! grep -Eq '^[[:space:]]*set[[:space:]]+-(eu|euo[[:space:]]+pipefail|uo[[:space:]]+pipefail|e[[:space:]]+-u)' "$abs" &&
-      ! grep -Eq '#[[:space:]]*better-codebase:[[:space:]]*allow-no-strict[[:space:]]+--[[:space:]]+[^[:space:]]' "$abs"; then
+      ! grep -Eq '#[[:space:]]*devcraft:[[:space:]]*allow-no-strict[[:space:]]+--[[:space:]]+[^[:space:]]' "$abs"; then
       fail_diag "CB-SH-02" "${rel}:1" \
         "Bash script lacks strict mode (set -euo pipefail or set -uo pipefail)" \
         "add 'set -euo pipefail' (or 'set -uo pipefail' for diagnostic aggregators) near the top of '$rel'"

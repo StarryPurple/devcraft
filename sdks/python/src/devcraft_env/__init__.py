@@ -1,4 +1,4 @@
-"""Zero-dependency Python SDK for better-env contracts and deterministic resolution."""
+"""Zero-dependency Python SDK for devcraft [env] contracts and deterministic resolution."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from ._core import (
     ALLOWED_PROFILE_KEYS,
     ALLOWED_RESOURCE_KEYS,
     ALLOWED_RESOURCE_TYPES,
+    ALLOWED_ROOT_KEYS,
     ALLOWED_ROLES,
     DOTENV_KEY_RE,
     FORBIDDEN_SYMLINK_PREFIXES,
@@ -21,9 +22,9 @@ from ._core import (
     STRATEGY_KEYS,
     URL_CRED_RE,
     WINDOWS_DRIVE_RE,
-    BetterEnvError,
     Binding,
     Contract,
+    DevcraftEnvError,
     Diagnostic,
     DoctorReport,
     DotenvParseError,
@@ -40,7 +41,7 @@ from ._core import (
     write_profile_atomic,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "ALLOWED_BASE_DIRS",
@@ -48,6 +49,7 @@ __all__ = [
     "ALLOWED_PROFILE_KEYS",
     "ALLOWED_RESOURCE_KEYS",
     "ALLOWED_RESOURCE_TYPES",
+    "ALLOWED_ROOT_KEYS",
     "ALLOWED_ROLES",
     "DOTENV_KEY_RE",
     "FORBIDDEN_SYMLINK_PREFIXES",
@@ -57,9 +59,9 @@ __all__ = [
     "STRATEGY_KEYS",
     "URL_CRED_RE",
     "WINDOWS_DRIVE_RE",
-    "BetterEnvError",
     "Binding",
     "Contract",
+    "DevcraftEnvError",
     "Diagnostic",
     "DoctorReport",
     "DotenvParseError",
@@ -89,7 +91,7 @@ def require_path(
     profile_file: str | Path | None = None,
     verify_hash: bool = False,
 ) -> Path:
-    """Resolve a required file or directory resource path or raise BetterEnvError(BE010)."""
+    """Resolve a required file or directory resource path or raise DevcraftEnvError(BE010)."""
     resolver = Resolver(
         Path(repo_root),
         profile_name=profile,
@@ -97,7 +99,7 @@ def require_path(
     )
     value = resolver.get_path(resource_id, verify_hash=verify_hash)
     if value is None:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE010",
             f"resource '{resource_id}' is not bound in the active profile",
             resource_id,
@@ -123,7 +125,7 @@ def optional_path(
 
 
 def repo_main(repo_root: str | Path, argv: list[str] | None = None) -> int:
-    """Run better-env CLI defaulting --repo-root to repo_root unless overridden."""
+    """Run devcraft-env CLI defaulting --repo-root to repo_root unless overridden."""
     args = list(sys.argv[1:] if argv is None else argv)
     has_repo_root = any(
         a == "--repo-root" or a.startswith("--repo-root=") for a in args
@@ -134,7 +136,7 @@ def repo_main(repo_root: str | Path, argv: list[str] | None = None) -> int:
         and args[0] in ("validate-contract", "doctor", "resolve")
         and not has_repo_root
         and not has_help
-        and "BETTER_ENV_REPO_ROOT" not in os.environ
+        and "DEVCRAFT_REPO_ROOT" not in os.environ
     ):
         args = [*args, "--repo-root", str(Path(repo_root))]
     return int(main(args))

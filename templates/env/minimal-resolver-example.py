@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal starter pattern for a repo-owned better-env consumer and CLI doctor.
+"""Minimal starter pattern for a repo-owned devcraft-env consumer and CLI doctor.
 
 Adapt this pattern to the target repository's language, runtime version, and
 linter rules. Keep only the strategies and checks the contract uses, and fail
@@ -11,12 +11,17 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SUPPORTED_CONTRACT_KEYS = {"schema_version", "consumer", "resources"}
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib  # type: ignore[import-not-found]
+
+SUPPORTED_ROOT_KEYS = {"schema_version", "docs", "env"}
+SUPPORTED_ENV_KEYS = {"consumer", "resources"}
 SUPPORTED_PROFILE_KEYS = {"schema_version", "base_dir", "bindings", "staging"}
 SUPPORTED_TYPES = {"string", "file", "directory"}
 SUPPORTED_STRATEGIES = {
@@ -46,7 +51,7 @@ class CheckResult:
 def _load_toml(path: Path, allowed_keys: set[str]) -> dict[str, Any]:
     with path.open("rb") as fh:
         data = tomllib.load(fh)
-    if not isinstance(data, dict) or data.get("schema_version") != 1:
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
         raise ValueError(f"BE001 invalid schema_version in {path.name}")
     unknown = set(data) - allowed_keys
     if unknown:
@@ -60,14 +65,22 @@ def resolve_all(
     repo_root: Path, profile: str = "default"
 ) -> tuple[dict[str, str], list[CheckResult]]:
     """Pure, read-only resolver shared by runtime code and CLI doctor."""
-    contract = _load_toml(repo_root / "env-contract.toml", SUPPORTED_CONTRACT_KEYS)
-    resources = contract.get("resources")
+    root_doc = _load_toml(repo_root / ".config" / "devcraft.toml", SUPPORTED_ROOT_KEYS)
+    env_doc = root_doc.get("env")
+    if not isinstance(env_doc, dict):
+        raise TypeError("BE002 missing or invalid [env] table in .config/devcraft.toml")
+    unknown_env = set(env_doc) - SUPPORTED_ENV_KEYS
+    if unknown_env:
+        raise ValueError(
+            f"BE002 unsupported [env] keys in devcraft.toml: {sorted(unknown_env)}"
+        )
+    resources = env_doc.get("resources")
     if not isinstance(resources, dict):
         raise TypeError(
-            "BE002 missing or invalid [resources] table in env-contract.toml"
+            "BE002 missing or invalid [env.resources] table in .config/devcraft.toml"
         )
 
-    profile_path = repo_root / ".better-env" / "profiles" / f"{profile}.toml"
+    profile_path = repo_root / ".devcraft" / "profiles" / f"{profile}.toml"
     bindings: dict[str, Any] = {}
     if profile_path.exists():
         prof = _load_toml(profile_path, SUPPORTED_PROFILE_KEYS)
@@ -161,12 +174,12 @@ def resolve_all(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Headless env-contract doctor")
+    parser = argparse.ArgumentParser(description="Headless devcraft-env doctor")
     parser.add_argument(
-        "--repo-root", default=os.environ.get("BETTER_ENV_REPO_ROOT", ".")
+        "--repo-root", default=os.environ.get("DEVCRAFT_REPO_ROOT", ".")
     )
     parser.add_argument(
-        "--profile", default=os.environ.get("BETTER_ENV_PROFILE", "default")
+        "--profile", default=os.environ.get("DEVCRAFT_ENV_PROFILE", "default")
     )
     args = parser.parse_args()
     try:

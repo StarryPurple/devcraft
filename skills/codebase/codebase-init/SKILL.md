@@ -40,10 +40,10 @@ Inspect the target repository without mutating files:
 
 ### 1b. Step 0 — Applicability gate (Apply vs. Skip)
 
-Before grilling or scaffolding, evaluate whether adding `better-codebase` adds net value over existing tooling:
+Before grilling or scaffolding, evaluate whether adding `devcraft` codebase governance adds net value over existing tooling:
 
 - **Recommend `Skip`**: if the repository is pure docs/specs/knowledge, a throwaway experiment script, or already maintains a healthy native formatter/linter/typecheck/CI harness with no structural debt. State the reason clearly and **stop without writing files** unless the user explicitly chooses to proceed.
-- **Downgrade or Offboard**: if `better-codebase` is already installed and the user wants to remove specific sensors or detach it completely, route to `devcraft-reconcile` (`downgrade` / `offboard`) rather than deleting configs ad hoc.
+- **Downgrade or Offboard**: if the `codebase` pillar is already installed and the user wants to remove specific sensors or detach it completely, route to `devcraft-reconcile` (`downgrade` / `offboard`) rather than deleting configs ad hoc.
 - **Recommend `Apply`**: propose the appropriate mode/tier (Greenfield/Inception, or Brownfield **Minimal Adoption** / **Incremental Hardening** / **Full Refactor**) and present a ready-to-apply default configuration.
 
 ### 2. Conditional discovery grill

@@ -10,7 +10,7 @@ Verify finished prose against reality from a **fresh context** so the reviewer c
 ## Scope the run
 
 1. Confirm the target: a page, specific `##` sections, or a list of changed claims. If omitted, ask.
-2. Locate the target repo root, `AGENTS.md`, `docs/AGENTS.md`, `docs-check.conf`, and any authoritative skill, script, or schema files linked from `docs/AGENTS.md` (or the target's `<subtree>/AGENTS.md`) for that target page.
+2. Locate the target repo root, `AGENTS.md`, `docs/AGENTS.md`, `.config/devcraft.toml`, and any authoritative skill, script, or schema files linked from `docs/AGENTS.md` (or the target's `<subtree>/AGENTS.md`) for that target page.
 3. Split large pages into bounded review units (one `##` section or claim group per reviewer). For `docs/theory.md`, run **one whole-page consistency pass first** (symbol definitions, domains, assumption references, and epistemic-status header) before splitting into section units.
 
 ## Execution mode
@@ -26,7 +26,7 @@ Repo root: <ABSOLUTE_REPO_ROOT>
 
 Read first:
 1. <ABSOLUTE_REPO_ROOT>/AGENTS.md and <ABSOLUTE_REPO_ROOT>/docs/AGENTS.md (tier rules, fact-to-home map, language mode)
-2. <ABSOLUTE_REPO_ROOT>/docs-check.conf (plus any linked interface-owner skill, script, or schema files for this target: <OWNER_PATHS_OR_NONE>)
+2. <ABSOLUTE_REPO_ROOT>/.config/devcraft.toml (plus any linked interface-owner skill, script, or schema files for this target: <OWNER_PATHS_OR_NONE>)
 3. <TARGET_PAGE_PATH> — review only <SECTION_OR_CLAIM_LIST>; read surrounding sections for context only.
 
 Check in strict order:
@@ -46,6 +46,10 @@ Output format:
 ### Mode B — Human-reviewer checklist fallback (when subagents are unavailable)
 
 If the current agent runtime cannot spawn an isolated subagent, run the exact 5-step audit above in a clean read-only pass (re-running commands and checking `file:line` references), explicitly mark the report as `self-audit (no fresh subagent available)`, and present a short human verification checklist covering any claims requiring human or external confirmation.
+
+### Mode C — Embedded leaf mode (when invoked inside `relay-review`)
+
+When `relay-review` embeds this skill's 5-step verification checklist inside a `[DEVCRAFT-RELAY-ENVELOPE]`, run the checks directly in the current read-only process—do **not** spawn nested subagents or ask interactive human questions, and return output matching the envelope's schema.
 
 ## Handle the report
 

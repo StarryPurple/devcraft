@@ -34,4 +34,4 @@ AI coding agents and developers need repeatable governance for both greenfield r
 - Upgrading `better-codebase` updates the global portable engine across all repositories via `git pull` without LLM-merging per-repo skill prose.
 - Agents applying `codebase-init` must verify tool versions, hook capabilities, and flags against the live target ecosystem rather than copying stale templates verbatim.
 - `better-codebase` works standalone in any repository and composes cleanly when `better-docs` is installed.
-- Any symmetric detection inside `better-docs` remains a separate proposal ([2026-11-26-better-docs-symmetric-handoff.md](../../proposed/process/2026-11-26-better-docs-symmetric-handoff.md)).
+- Symmetric cross-pillar handoff is unified under `devcraft` via shared `.config/devcraft.toml` discovery and [docs/coexistence.md](../../../../docs/coexistence.md).

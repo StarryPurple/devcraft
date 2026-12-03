@@ -1,0 +1,33 @@
+# Worker-local collaboration & interaction profile template.
+# Copy or generate via `devcraft-worker-bind` into `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml` (0600).
+# NEVER commit this file into any repository.
+
+schema_version = 1
+status = "configured" # configured | disabled
+
+[human]
+language = ""                 # e.g. "zh-CN", "en"
+code_terms = "en-literal"     # en-literal | localized
+verbosity = "concise"         # concise | balanced | detailed
+pushback_style = "direct"     # direct | measured
+custom_rules = []             # optional list of short personal rules (max 5 lines)
+managed_targets = []          # managed automatically by devcraft-worker-bind
+
+[human.autonomy]
+read_and_test = "auto"        # auto | confirm
+code_edits = "auto"           # auto | confirm
+destructive_or_git = "confirm" # auto | confirm
+
+# Register local CLI runners discovered on this machine:
+# [runners.example_cli]
+# command = "codex"
+# model_family = "openai"     # openai | anthropic | google | other
+# read_only_args = ["exec", "--ephemeral", "-s", "read-only"]
+# counter_bias = ""
+
+[roles]
+preferred_reviewers = []
+preferred_council = []
+preferred_workers = []
+max_parallel_workers = 2
+worktree_root = "~/.cache/devcraft/worktrees"

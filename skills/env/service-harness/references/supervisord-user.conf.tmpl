@@ -1,0 +1,72 @@
+; User-space supervisord config for unprivileged containers / HPC pods (zero root required).
+; Export SVC_RUNTIME_DIR using numeric UID (safe even when $USER is unset in containers):
+;   export SVC_RUNTIME_DIR="/tmp/svc-$(id -u)-<service>"
+;   install -d -m 0700 "$SVC_RUNTIME_DIR" && [ ! -L "$SVC_RUNTIME_DIR" ] && [ -O "$SVC_RUNTIME_DIR" ]
+; Start:   SVC_RUNTIME_DIR="$SVC_RUNTIME_DIR" supervisord -c <path/to/supervisord.conf>
+; Control: SVC_RUNTIME_DIR="$SVC_RUNTIME_DIR" supervisorctl -c <path/to/supervisord.conf> status
+
+[unix_http_server]
+file=%(ENV_SVC_RUNTIME_DIR)s/supervisor.sock
+chmod=0700
+
+[supervisord]
+logfile=<abs_log_dir>/supervisord.log
+logfile_maxbytes=20MB
+logfile_backups=5
+loglevel=info
+pidfile=%(ENV_SVC_RUNTIME_DIR)s/supervisord.pid
+nodaemon=false
+
+[rpcinterface:supervisor]
+supervisor.rpcinterface_factory = supervisor.rpcinterface:make_main_rpcinterface
+
+[supervisorctl]
+serverurl=unix://%(ENV_SVC_RUNTIME_DIR)s/supervisor.sock
+
+[program:event_bus]
+directory=<abs_repo_dir>
+command=<abs_event_bus_cmd>
+autostart=true
+autorestart=true
+startsecs=5
+startretries=10
+stopwaitsecs=10
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=<abs_log_dir>/event-bus.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+
+[program:bot]
+directory=<abs_repo_dir>
+command=<abs_repo_dir>/.venv/bin/python -u -m <package.cli> bot
+autostart=true
+autorestart=true
+startsecs=5
+startretries=10
+stopwaitsecs=15
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=<abs_log_dir>/bot.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+
+[program:daemon]
+directory=<abs_repo_dir>
+command=<abs_repo_dir>/.venv/bin/python -u -m <package.cli> daemon
+autostart=true
+autorestart=true
+startsecs=5
+startretries=10
+stopwaitsecs=15
+stopasgroup=true
+killasgroup=true
+redirect_stderr=true
+stdout_logfile=<abs_log_dir>/daemon.log
+stdout_logfile_maxbytes=20MB
+stdout_logfile_backups=5
+
+[group:<service>]
+programs=event_bus,bot,daemon

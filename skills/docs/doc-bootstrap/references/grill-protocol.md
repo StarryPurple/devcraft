@@ -29,4 +29,4 @@ Surface only genuinely uncertain items in compact groups:
 
 ## Exit criterion
 
-Stop grilling only once every `docs-check.conf` field, every approved hook's config provisioning, every enabled theory/roadmap content and confidentiality decision, and every legacy doc disposition row (including optional theory triage and roadmap seed) has a clear decision. Write the draft contracts and manifest, then wait for explicit user approval before invoking `doc-migrate`.
+Stop grilling only once every `.config/devcraft.toml` `[docs]` field, every approved hook's config provisioning, every enabled theory/roadmap content and confidentiality decision, and every legacy doc disposition row (including optional theory triage and roadmap seed) has a clear decision. Write the draft contracts and manifest, then wait for explicit user approval before invoking `doc-migrate`.

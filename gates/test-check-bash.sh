@@ -107,7 +107,7 @@ assert_contains "missing strict mode emits CB-SH-02" "CB-SH-02" "$out"
 
 cat >"$f5/loose.sh" <<'EOF'
 #!/usr/bin/env bash
-# better-codebase: allow-no-strict -- legacy interactive wrapper
+# devcraft: allow-no-strict -- legacy interactive wrapper
 echo "exempted"
 EOF
 out="$("$GATE" --root "$f5" 2>&1)"
@@ -202,10 +202,10 @@ out="$("$GATE" --staged --no-git 2>&1)"
 rc=$?
 assert_eq "--staged --no-git exits 2" "2" "$rc" "$out"
 
-# 11. Self-dogfooding: better-codebase repo itself passes with 0 suppressions
+# 11. Self-dogfooding: devcraft repo itself passes with 0 suppressions
 out="$("$GATE" --root "$REPO_ROOT" --max-suppressions 0 2>&1)"
 rc=$?
-assert_eq "better-codebase self-check exits 0" "0" "$rc" "$out"
+assert_eq "devcraft self-check exits 0" "0" "$rc" "$out"
 
 printf 'Conformance summary: %d passed, %d failed\n' "$PASS" "$FAIL"
 if [[ "$FAIL" -gt 0 ]]; then

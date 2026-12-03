@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Cross-kit interoperability, installer, and SDK contract tests for devcraft."""
+"""Cross-kit interoperability, installer, worker-bind, and SDK contract tests for devcraft."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -21,7 +23,16 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SDK_SRC = REPO_ROOT / "sdks" / "python" / "src"
 sys.path.insert(0, str(SDK_SRC))
 
-import better_env  # noqa: E402
+import devcraft_env  # noqa: E402
+
+EXPLICIT_ONLY_SKILLS = {
+    "devcraft-worker-bind",
+    "dialog-grill",
+    "dialog-spar",
+    "dialog-explain",
+    "dialog-brief",
+    "relay-dispatch",
+}
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -43,8 +54,10 @@ class TestDevcraftInterop(unittest.TestCase):
     def test_lockstep_version_and_sdk_self_containment(self) -> None:
         pyproject_path = REPO_ROOT / "sdks" / "python" / "pyproject.toml"
         pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        self.assertEqual(pyproject["project"]["name"], "devcraft-env")
         sdk_version = pyproject["project"]["version"]
-        self.assertEqual(sdk_version, better_env.__version__)
+        self.assertEqual(sdk_version, "0.2.0")
+        self.assertEqual(sdk_version, devcraft_env.__version__)
         self.assertEqual(pyproject["project"]["requires-python"], ">=3.10")
         self.assertEqual(
             pyproject["project"]["dependencies"],
@@ -56,15 +69,28 @@ class TestDevcraftInterop(unittest.TestCase):
         self.assertNotIn("..", readme)
         self.assertTrue((REPO_ROOT / "sdks" / "python" / readme).is_file())
 
-        # Language-agnostic root must not have a root pyproject.toml.
+        # Language-agnostic root must not have a root pyproject.toml or legacy split config files.
         self.assertFalse((REPO_ROOT / "pyproject.toml").exists())
+        self.assertFalse((REPO_ROOT / "docs-check.conf").exists())
+        self.assertFalse((REPO_ROOT / "env-contract.toml").exists())
 
-        # Lockstep version matches docs-check.conf kit_version exactly (not prefix match).
-        conf_text = (REPO_ROOT / "docs-check.conf").read_text(encoding="utf-8")
-        self.assertRegex(conf_text, rf"(?m)^kit_version={re.escape(sdk_version)}$")
+        # Lockstep version matches .config/devcraft.toml [docs].kit_version and check-docs.sh --version.
+        repo_cfg_path = REPO_ROOT / ".config" / "devcraft.toml"
+        self.assertTrue(repo_cfg_path.is_file())
+        repo_cfg = tomllib.loads(repo_cfg_path.read_text(encoding="utf-8"))
+        self.assertEqual(repo_cfg["schema_version"], 1)
+        self.assertEqual(repo_cfg["docs"]["kit_version"], sdk_version)
+
+        ver_proc = subprocess.run(
+            [str(REPO_ROOT / "gates" / "check-docs.sh"), "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn(sdk_version, ver_proc.stdout.strip())
 
     def test_skills_structure_no_parent_traversal_and_frontmatter(self) -> None:
-        pillars = ("docs", "codebase", "env", "devcraft")
+        pillars = ("docs", "codebase", "env", "collab", "research", "devcraft")
         seen_names: set[str] = set()
         for pillar in pillars:
             pillar_dir = REPO_ROOT / "skills" / pillar
@@ -78,9 +104,29 @@ class TestDevcraftInterop(unittest.TestCase):
                 match = re.search(r"^name:\s*([A-Za-z0-9_-]+)\s*$", text, flags=re.MULTILINE)
                 self.assertIsNotNone(match, msg=f"missing frontmatter name in {manifest}")
                 assert match is not None
-                self.assertEqual(match.group(1), skill_dir.name)
-                self.assertNotIn(skill_dir.name, seen_names)
-                seen_names.add(skill_dir.name)
+                skill_name = match.group(1)
+                self.assertEqual(skill_name, skill_dir.name)
+                self.assertNotIn(skill_name, seen_names)
+                seen_names.add(skill_name)
+
+                if skill_name in EXPLICIT_ONLY_SKILLS:
+                    self.assertRegex(
+                        text,
+                        r"(?m)^disable-model-invocation:\s*true\s*$",
+                        msg=f"{skill_name} must disable implicit model invocation in SKILL.md",
+                    )
+                    openai_yaml = skill_dir / "agents" / "openai.yaml"
+                    self.assertTrue(openai_yaml.is_file(), msg=f"missing {openai_yaml}")
+                    self.assertRegex(
+                        openai_yaml.read_text(encoding="utf-8"),
+                        r"(?m)^\s*allow_implicit_invocation:\s*false\s*$",
+                        msg=f"{skill_name} must disable implicit invocation in agents/openai.yaml",
+                    )
+                else:
+                    self.assertNotRegex(
+                        text,
+                        r"(?m)^disable-model-invocation:\s*true\s*$",
+                    )
 
                 for md_file in skill_dir.rglob("*.md"):
                     content = md_file.read_text(encoding="utf-8")
@@ -89,13 +135,40 @@ class TestDevcraftInterop(unittest.TestCase):
                         content,
                         msg=f"forbidden parent-climbing relative path in {md_file}",
                     )
-        self.assertEqual(len(seen_names), 15)
+        self.assertEqual(len(seen_names), 25)
+
+    def test_zero_legacy_prefix_outside_historical_notes(self) -> None:
+        legacy_pat = re.compile("bet" + "ter[-_]", re.IGNORECASE)
+        legacy_camel = re.compile("Bet" + "ter(Docs|Env|Codebase)")
+        exempt_prefixes = (
+            REPO_ROOT / ".git",
+            REPO_ROOT / ".agents" / "scratch",
+            REPO_ROOT / ".agents" / "notes" / "implemented",
+            REPO_ROOT / ".agents" / "notes" / "archived",
+        )
+        hits: list[str] = []
+        for path in sorted(REPO_ROOT.rglob("*")):
+            if any(path == ex or ex in path.parents for ex in exempt_prefixes):
+                continue
+            if "__pycache__" in path.parts or not path.is_file():
+                continue
+            if "bet" + "ter" in path.name.lower():
+                hits.append(f"filename:{path.relative_to(REPO_ROOT)}")
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if legacy_pat.search(content) or legacy_camel.search(content):
+                hits.append(str(path.relative_to(REPO_ROOT)))
+        self.assertEqual(hits, [], msg=f"legacy prefix remnants found: {hits}")
 
     def test_install_release_pruning_conflicts_and_uninstall(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             fake_home = tmp_path / "home"
             fake_home.mkdir()
+            custom_codex = tmp_path / "custom-codex"
             # Copy repo to an ephemeral checkout to verify release links survive checkout removal.
             temp_checkout = tmp_path / "checkout"
             shutil.copytree(
@@ -105,6 +178,7 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             env = dict(os.environ)
             env["HOME"] = str(fake_home)
+            env["CODEX_HOME"] = str(custom_codex)
             env.pop("DEVCRAFT_HOME", None)
             env.pop("DEVCRAFT_CONFIG", None)
 
@@ -134,41 +208,128 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             self.assertEqual(res_all.returncode, 0, msg=res_all.stderr)
 
-            # Remove the temporary checkout; release links must remain valid.
+            # Remove the temporary checkout; release links and staged scripts must remain valid.
             shutil.rmtree(temp_checkout)
-            for target_sub in (".agents/skills", ".claude/skills", ".codex/skills"):
-                target_dir = fake_home / target_sub
-                self.assertTrue((target_dir / "doc-bootstrap" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "codebase-init" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "env-init" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "devcraft-audit" / "SKILL.md").is_file())
-                self.assertTrue((target_dir / "devcraft-reconcile" / "SKILL.md").is_file())
+            skill_targets = (
+                fake_home / ".agents" / "skills",
+                fake_home / ".claude" / "skills",
+                custom_codex / "skills",
+            )
+            for target_dir in skill_targets:
+                for sample_skill in (
+                    "doc-bootstrap",
+                    "codebase-init",
+                    "env-init",
+                    "service-harness",
+                    "devcraft-worker-bind",
+                    "dialog-grill",
+                    "relay-review",
+                    "lit-scout",
+                    "devcraft-audit",
+                    "devcraft-reconcile",
+                ):
+                    self.assertTrue(
+                        (target_dir / sample_skill / "SKILL.md").is_file(),
+                        msg=f"missing {sample_skill} in {target_dir}",
+                    )
+                for sup_tmpl in (
+                    "systemd-user.service.tmpl",
+                    "supervisord-user.conf.tmpl",
+                    "process-compose.yaml.tmpl",
+                ):
+                    self.assertTrue(
+                        (target_dir / "service-harness" / "references" / sup_tmpl).is_file()
+                    )
                 offboard_ref = (
                     target_dir / "devcraft-reconcile" / "references" / "offboard-checklists.md"
                 )
                 self.assertTrue(offboard_ref.is_file())
                 offboard_text = offboard_ref.read_text(encoding="utf-8")
                 for section in (
-                    "Offboarding `better-env`",
-                    "Offboarding `better-docs`",
-                    "Offboarding `better-codebase`",
+                    "Offboarding `env`",
+                    "Offboarding `docs`",
+                    "Offboarding `codebase`",
                     "Full Repository Offboard",
                 ):
                     self.assertIn(section, offboard_text)
 
             proto_dir = fake_home / ".config" / "devcraft" / "protocols"
             self.assertTrue((proto_dir / "collaboration" / "adversarial-review.md").is_file())
-            self.assertTrue(
-                (fake_home / ".local" / "share" / "devcraft" / "docs" / "tooling-grill.md").is_file()
-            )
-            # Runtime sync must strip repo-development test suites from DEVCRAFT_HOME.
+            self.assertTrue((proto_dir / "collaboration" / "handoff-envelope.md").is_file())
+            self.assertTrue((proto_dir / "communication" / "human-reporting.md").is_file())
+            self.assertTrue((proto_dir / "communication" / "broadcast-digest.md").is_file())
             runtime_home = fake_home / ".local" / "share" / "devcraft"
+            self.assertTrue((runtime_home / "docs" / "tooling-grill.md").is_file())
+
+            # Runtime sync must strip repo-development test suites from DEVCRAFT_HOME.
             self.assertFalse((runtime_home / "gates" / "conformance").exists())
             self.assertFalse((runtime_home / "gates" / "test-check-bash.sh").exists())
             self.assertFalse((runtime_home / "sdks" / "python" / "tests").exists())
-            self.assertTrue((runtime_home / "sdks" / "python" / "src" / "better_env" / "__init__.py").is_file())
+            self.assertTrue(
+                (runtime_home / "sdks" / "python" / "src" / "devcraft_env" / "__init__.py").is_file()
+            )
+            staged_bind = (
+                runtime_home / "skills" / "collab" / "devcraft-worker-bind" / "scripts" / "bind_worker.py"
+            )
+            staged_lit = (
+                runtime_home / "skills" / "research" / "lit-scout" / "scripts" / "lit_query.py"
+            )
+            self.assertTrue(staged_bind.is_file())
+            self.assertTrue(staged_lit.is_file())
 
-            # Re-install with --only docs,devcraft must prune codebase/env links but keep foreign link.
+            # Staged gates, bind_worker.py, and lit_query.py execute cleanly after checkout deletion.
+            staged_env_help = subprocess.run(
+                [str(runtime_home / "gates" / "check-env.sh"), "--help"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(staged_env_help.returncode, 0, msg=staged_env_help.stderr)
+            staged_probe = subprocess.run(
+                [sys.executable, str(staged_bind), "probe", "--json"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(staged_probe.returncode, 0, msg=staged_probe.stderr)
+            self.assertEqual(json.loads(staged_probe.stdout)["status"], "missing")
+            staged_lit_help = subprocess.run(
+                [sys.executable, str(staged_lit), "--help"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(staged_lit_help.returncode, 0, msg=staged_lit_help.stderr)
+
+            # Re-install with --only collab,research,devcraft keeps those and prunes docs/codebase/env.
+            res_collab = subprocess.run(
+                [
+                    "bash",
+                    str(REPO_ROOT / "install.sh"),
+                    "--mode",
+                    "release",
+                    "--only",
+                    "collab,research,devcraft",
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_collab.returncode, 0, msg=res_collab.stderr)
+            self.assertTrue((agents_skills / "dialog-grill").is_symlink())
+            self.assertTrue((agents_skills / "devcraft-worker-bind").is_symlink())
+            self.assertTrue((agents_skills / "lit-scout").is_symlink())
+            self.assertTrue((agents_skills / "devcraft-audit").is_symlink())
+            self.assertFalse((agents_skills / "doc-bootstrap").exists())
+            self.assertFalse((agents_skills / "env-init").exists())
+            self.assertFalse((agents_skills / "service-harness").exists())
+            self.assertFalse((agents_skills / "codebase-init").exists())
+
+            # Re-install with --only docs,devcraft prunes collab/research links while keeping foreign link.
             res_only = subprocess.run(
                 [
                     "bash",
@@ -186,8 +347,9 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertEqual(res_only.returncode, 0, msg=res_only.stderr)
             self.assertTrue((agents_skills / "doc-bootstrap").is_symlink())
             self.assertTrue((agents_skills / "devcraft-audit").is_symlink())
-            self.assertFalse((agents_skills / "env-init").exists())
-            self.assertFalse((agents_skills / "codebase-init").exists())
+            self.assertFalse((agents_skills / "dialog-grill").exists())
+            self.assertFalse((agents_skills / "devcraft-worker-bind").exists())
+            self.assertFalse((agents_skills / "lit-scout").exists())
             self.assertTrue(foreign_link.is_symlink())
 
             # Non-symlink conflict must fail pre-flight without overwriting.
@@ -232,7 +394,11 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotEqual(res_unmanaged.returncode, 0)
             self.assertEqual((unmanaged / "docs" / "keep.md").read_text(encoding="utf-8"), "precious")
 
-            # Uninstall cleans owned links and preserves foreign links + non-symlink conflict_dir.
+            # Worker profile in ~/.config/devcraft/worker.toml must survive install.sh --uninstall.
+            worker_toml = fake_home / ".config" / "devcraft" / "worker.toml"
+            worker_toml.parent.mkdir(parents=True, exist_ok=True)
+            worker_toml.write_text('schema_version = 1\nstatus = "configured"\n', encoding="utf-8")
+
             res_un = subprocess.run(
                 [
                     "bash",
@@ -248,7 +414,9 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             self.assertEqual(res_un.returncode, 0, msg=res_un.stderr)
             self.assertFalse((agents_skills / "doc-bootstrap").exists())
+            self.assertFalse((custom_codex / "skills" / "doc-bootstrap").exists())
             self.assertFalse(proto_dir.exists())
+            self.assertTrue(worker_toml.is_file())
             self.assertTrue(foreign_link.is_symlink())
             self.assertEqual(os.readlink(colliding_foreign), str(foreign_src))
             self.assertTrue((conflict_dir / "marker.txt").is_file())
@@ -279,30 +447,36 @@ class TestDevcraftInterop(unittest.TestCase):
             repo.mkdir()
             _git(repo, "init", "-b", "main")
             (repo / ".gitignore").write_text(
-                ".agents/scratch/\n.better-env/\n.env.local\n!.env.example\n",
+                ".agents/scratch/\n.devcraft/\n.env.local\n!.env.example\n",
                 encoding="utf-8",
             )
             (repo / ".env.example").write_text("SAMPLE=1\n", encoding="utf-8")
             (repo / "AGENTS.md").write_text(
-                "# AGENTS.md\n\nDocs: [docs/AGENTS.md](docs/AGENTS.md)\nEnv: [env-contract.toml](env-contract.toml)\n",
+                "# AGENTS.md\n\nDocs: [docs/AGENTS.md](docs/AGENTS.md)\n"
+                "Contract: [.config/devcraft.toml](.config/devcraft.toml)\n",
                 encoding="utf-8",
             )
             (repo / "CLAUDE.md").symlink_to("AGENTS.md")
             (repo / "docs").mkdir()
             (repo / "docs" / "AGENTS.md").write_text("# Docs\n\nSingle tier.\n", encoding="utf-8")
-            (repo / "docs-check.conf").write_text(
-                "kit_version=0.1.0\nlanguage_mode=single-en\nlanguage_primary=en\n"
-                "feature_notes=false\nfeature_archive_seal=false\nfeature_budgets=true\n"
-                "budget=AGENTS.md:80\n",
-                encoding="utf-8",
-            )
-            (repo / "env-contract.toml").write_text(
+            (repo / ".config").mkdir()
+            (repo / ".config" / "devcraft.toml").write_text(
                 "schema_version = 1\n\n"
-                "[resources.dataset_root]\n"
+                "[docs]\n"
+                'kit_version = "0.2.0"\n'
+                'language_mode = "single-en"\n'
+                'language_primary = "en"\n\n'
+                "[docs.features]\n"
+                "notes = false\n"
+                "archive_seal = false\n"
+                "budgets = true\n\n"
+                "[docs.budgets]\n"
+                '"AGENTS.md" = 80\n\n'
+                "[env.resources.dataset_root]\n"
                 'type = "directory"\n'
                 "required = false\n"
                 "sensitive = false\n\n"
-                "[resources.api_secret]\n"
+                "[env.resources.api_secret]\n"
                 'type = "string"\n'
                 "required = false\n"
                 "sensitive = true\n",
@@ -315,12 +489,12 @@ class TestDevcraftInterop(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "consumer fixture")
 
-            # Poison CWD with a shadowing better_env.py to prove check-env.sh uses -P safe path.
-            (repo / "better_env.py").write_text(
+            # Poison CWD with a shadowing devcraft_env.py to prove check-env.sh uses -P safe path.
+            (repo / "devcraft_env.py").write_text(
                 'raise RuntimeError("consumer CWD must not shadow bundled SDK")\n',
                 encoding="utf-8",
             )
-            # All three script gates pass on the same consumer repo without copying scripts into it.
+            # All three script gates pass on the same unified consumer repo without copying scripts.
             for gate in ("check-docs.sh", "check-bash.sh", "check-env.sh"):
                 proc = subprocess.run(
                     [str(REPO_ROOT / "gates" / gate)],
@@ -336,33 +510,39 @@ class TestDevcraftInterop(unittest.TestCase):
                 )
 
             # SDK helpers: unbound optional returns None; require raises BE010.
-            self.assertIsNone(better_env.optional_path("dataset_root", repo_root=repo))
-            with self.assertRaises(better_env.BetterEnvError) as ctx:
-                better_env.require_path("dataset_root", repo_root=repo)
+            self.assertIsNone(devcraft_env.optional_path("dataset_root", repo_root=repo))
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as ctx:
+                devcraft_env.require_path("dataset_root", repo_root=repo)
             self.assertEqual(ctx.exception.code, "BE010")
 
             # Bound dataset_root resolves cleanly even when an unrelated resource has a broken binding.
             data_dir = Path(tmp) / "data"
             data_dir.mkdir()
-            better_env.write_profile_atomic(
-                repo / ".better-env" / "profiles" / "default.toml",
-                'schema_version = 1\n'
+            devcraft_env.write_profile_atomic(
+                repo / ".devcraft" / "profiles" / "default.toml",
+                "schema_version = 1\n"
                 f'[bindings.dataset_root]\nstrategy = "local-path"\npath = "{data_dir}"\n'
                 f'[bindings.api_secret]\nstrategy = "local-path"\npath = "{data_dir}"\n',
                 anchor=repo,
             )
             self.assertEqual(
-                better_env.require_path("dataset_root", repo_root=repo),
+                devcraft_env.require_path("dataset_root", repo_root=repo),
                 data_dir.resolve(),
             )
             self.assertEqual(
-                better_env.optional_path("dataset_root", repo_root=repo),
+                devcraft_env.optional_path("dataset_root", repo_root=repo),
                 data_dir.resolve(),
             )
 
             # gates/check-env.sh resolve prints bound path and refuses sensitive/string resources.
             res_ok = subprocess.run(
-                [str(REPO_ROOT / "gates" / "check-env.sh"), "resolve", "dataset_root", "--repo-root", str(repo)],
+                [
+                    str(REPO_ROOT / "gates" / "check-env.sh"),
+                    "resolve",
+                    "dataset_root",
+                    "--repo-root",
+                    str(repo),
+                ],
                 cwd=repo,
                 capture_output=True,
                 text=True,
@@ -373,15 +553,21 @@ class TestDevcraftInterop(unittest.TestCase):
 
             secret_val = "sk-must-never-leak-resolve-999"
             secret_env = dict(os.environ, MY_SECRET=secret_val)
-            better_env.write_profile_atomic(
-                repo / ".better-env" / "profiles" / "default.toml",
-                'schema_version = 1\n'
+            devcraft_env.write_profile_atomic(
+                repo / ".devcraft" / "profiles" / "default.toml",
+                "schema_version = 1\n"
                 f'[bindings.dataset_root]\nstrategy = "local-path"\npath = "{data_dir}"\n'
                 '[bindings.api_secret]\nstrategy = "ambient"\nvar = "MY_SECRET"\n',
                 anchor=repo,
             )
             res_sec = subprocess.run(
-                [str(REPO_ROOT / "gates" / "check-env.sh"), "resolve", "api_secret", "--repo-root", str(repo)],
+                [
+                    str(REPO_ROOT / "gates" / "check-env.sh"),
+                    "resolve",
+                    "api_secret",
+                    "--repo-root",
+                    str(repo),
+                ],
                 cwd=repo,
                 env=secret_env,
                 capture_output=True,
@@ -392,18 +578,35 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotIn(secret_val, res_sec.stdout)
             self.assertNotIn(secret_val, res_sec.stderr)
 
+            # Starter template minimal-resolver-example.py also resolves unified .config/devcraft.toml.
+            starter_res = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / "templates" / "env" / "minimal-resolver-example.py"),
+                    "--repo-root",
+                    str(repo),
+                ],
+                cwd=repo,
+                env=secret_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(starter_res.returncode, 0, msg=starter_res.stderr)
+            self.assertNotIn(secret_val, starter_res.stdout)
+
             # Bound optional path pointing to a missing directory must fail closed with BE015
             # in BOTH single-resource runtime resolution and doctor() (single-resolver parity).
             missing_dir = Path(tmp) / "does-not-exist"
-            better_env.write_profile_atomic(
-                repo / ".better-env" / "profiles" / "default.toml",
+            devcraft_env.write_profile_atomic(
+                repo / ".devcraft" / "profiles" / "default.toml",
                 f'schema_version = 1\n[bindings.dataset_root]\nstrategy = "local-path"\npath = "{missing_dir}"\n',
                 anchor=repo,
             )
-            with self.assertRaises(better_env.BetterEnvError) as missing_ctx:
-                better_env.optional_path("dataset_root", repo_root=repo)
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as missing_ctx:
+                devcraft_env.optional_path("dataset_root", repo_root=repo)
             self.assertEqual(missing_ctx.exception.code, "BE015")
-            doc_missing = better_env.Resolver(repo).doctor(check_git=False)
+            doc_missing = devcraft_env.Resolver(repo).doctor(check_git=False)
             self.assertFalse(doc_missing.ok)
             self.assertTrue(
                 any(
@@ -414,11 +617,17 @@ class TestDevcraftInterop(unittest.TestCase):
             )
 
             # repo_main defaults --repo-root to the bound repo root.
-            self.assertEqual(better_env.repo_main(repo, ["validate-contract", "--no-git"]), 0)
+            self.assertEqual(devcraft_env.repo_main(repo, ["validate-contract", "--no-git"]), 0)
 
             # validate-contract accepts --no-git cleanly.
             val_nogit = subprocess.run(
-                [str(REPO_ROOT / "gates" / "check-env.sh"), "validate-contract", "--repo-root", str(repo), "--no-git"],
+                [
+                    str(REPO_ROOT / "gates" / "check-env.sh"),
+                    "validate-contract",
+                    "--repo-root",
+                    str(repo),
+                    "--no-git",
+                ],
                 cwd=repo,
                 capture_output=True,
                 text=True,
@@ -426,8 +635,8 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             self.assertEqual(val_nogit.returncode, 0, msg=val_nogit.stderr)
 
-            # Invalid env-contract.toml fails check-env.sh non-zero.
-            (repo / "env-contract.toml").write_text(
+            # Invalid .config/devcraft.toml fails check-env.sh non-zero.
+            (repo / ".config" / "devcraft.toml").write_text(
                 "schema_version = 99\n", encoding="utf-8"
             )
             bad = subprocess.run(
@@ -438,6 +647,264 @@ class TestDevcraftInterop(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(bad.returncode, 0)
+
+    def test_worker_bind_lifecycle_shadowing_recovery_and_worktree_guard(self) -> None:
+        bind_script = (
+            REPO_ROOT / "skills" / "collab" / "devcraft-worker-bind" / "scripts" / "bind_worker.py"
+        )
+        sample_worker_toml = (
+            'schema_version = 1\n'
+            'status = "configured"\n\n'
+            "[human]\n"
+            'language = "zh-CN"\n'
+            'code_terms = "en-literal"\n'
+            'verbosity = "concise"\n'
+            'pushback_style = "direct"\n'
+            'custom_rules = ["Always show trade-offs before destructive migrations."]\n\n'
+            "[human.autonomy]\n"
+            'read_and_test = "auto"\n'
+            'code_edits = "auto"\n'
+            'destructive_or_git = "confirm"\n\n'
+            "[runners.codex_cli]\n"
+            'command = "codex"\n'
+            'model_family = "openai-gpt"\n'
+            'read_only_args = ["exec", "--sandbox", "read-only"]\n'
+            'counter_bias = "surface silent edge-case regressions"\n\n'
+            "[roles]\n"
+            'preferred_reviewers = ["codex_cli"]\n'
+            'preferred_council = ["codex_cli"]\n'
+            'preferred_workers = ["codex_cli"]\n'
+            "max_parallel_workers = 2\n"
+            'worktree_root = "~/.cache/devcraft/worktrees"\n'
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_home = tmp_path / "home"
+            fake_home.mkdir()
+            cfg_dir = fake_home / ".config" / "devcraft"
+            codex_dir = fake_home / ".codex"
+            codex_dir.mkdir(parents=True)
+            claude_dir = fake_home / ".claude"
+            claude_dir.mkdir(parents=True)
+            neutral_cwd = tmp_path / "scratch-cwd"
+            neutral_cwd.mkdir()
+
+            env = dict(os.environ)
+            env["HOME"] = str(fake_home)
+            env["DEVCRAFT_CONFIG"] = str(cfg_dir)
+            env["CODEX_HOME"] = str(codex_dir)
+
+            # 1. Initial probe reports missing and unshadowed.
+            p1 = subprocess.run(
+                [sys.executable, str(bind_script), "probe", "--json"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            info1 = json.loads(p1.stdout)
+            self.assertEqual(info1["status"], "missing")
+            self.assertFalse(info1["codex_shadowed_by_override"])
+
+            # 2. Non-empty AGENTS.override.md triggers shadowing detection and apply stderr warning.
+            (codex_dir / "AGENTS.override.md").write_text("# Override active\n", encoding="utf-8")
+            p2 = subprocess.run(
+                [sys.executable, str(bind_script), "probe", "--json"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertTrue(json.loads(p2.stdout)["codex_shadowed_by_override"])
+
+            claude_md = claude_dir / "CLAUDE.md"
+            codex_md = codex_dir / "AGENTS.md"
+            claude_orig = "# Personal Claude Header\n\nKeep this paragraph intact.\n"
+            codex_orig = "# Personal Codex Header\n"
+            claude_md.write_text(claude_orig, encoding="utf-8")
+            codex_md.write_text(codex_orig, encoding="utf-8")
+
+            app = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                    "--target",
+                    str(codex_md),
+                ],
+                input=sample_worker_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(app.returncode, 0, msg=app.stderr)
+            self.assertIn("AGENTS.override.md", app.stderr)
+
+            profile_path = cfg_dir / "worker.toml"
+            self.assertTrue(profile_path.is_file())
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(profile_path.stat().st_mode), 0o600)
+
+            claude_after = claude_md.read_text(encoding="utf-8")
+            self.assertIn("# Personal Claude Header\n\nKeep this paragraph intact.", claude_after)
+            self.assertIn("<!-- begin:devcraft-human -->", claude_after)
+            self.assertIn("[DEVCRAFT-RELAY-ENVELOPE]", claude_after)
+            block_match = re.search(
+                r"<!-- begin:devcraft-human -->.*<!-- end:devcraft-human -->",
+                claude_after,
+                flags=re.DOTALL,
+            )
+            self.assertIsNotNone(block_match)
+            assert block_match is not None
+            self.assertLessEqual(len(block_match.group(0).splitlines()), 15)
+
+            # 3. Clean unbind --purge-profile restores original user prose without markers.
+            unb = subprocess.run(
+                [sys.executable, str(bind_script), "unbind", "--purge-profile"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(unb.returncode, 0, msg=unb.stderr)
+            self.assertFalse(profile_path.exists())
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+            self.assertEqual(codex_md.read_text(encoding="utf-8"), codex_orig)
+
+            # 4a. Pre-flight validation: symlink second target aborts BEFORE touching first target.
+            bad_symlink = tmp_path / "symlink-target.md"
+            bad_symlink.symlink_to(codex_md)
+            preflight_fail = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                    "--target",
+                    str(bad_symlink),
+                ],
+                input=sample_worker_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(preflight_fail.returncode, 0)
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+            self.assertEqual(codex_md.read_text(encoding="utf-8"), codex_orig)
+
+            # 4b. Mid-batch write failure recovery: second target in unwritable dir fails after
+            # mutating first target, yet worker.toml tracks first target so plain `unbind` cleans up.
+            if os.name == "posix" and os.geteuid() != 0:
+                ro_dir = tmp_path / "readonly-client"
+                ro_dir.mkdir()
+                ro_target = ro_dir / "GEMINI.md"
+                ro_dir.chmod(0o555)
+                try:
+                    partial = subprocess.run(
+                        [
+                            sys.executable,
+                            str(bind_script),
+                            "apply",
+                            "--stdin",
+                            "--target",
+                            str(claude_md),
+                            "--target",
+                            str(ro_target),
+                        ],
+                        input=sample_worker_toml,
+                        cwd=neutral_cwd,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(partial.returncode, 0)
+                    self.assertIn(
+                        "<!-- begin:devcraft-human -->",
+                        claude_md.read_text(encoding="utf-8"),
+                    )
+                    recover = subprocess.run(
+                        [sys.executable, str(bind_script), "unbind"],
+                        cwd=neutral_cwd,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(recover.returncode, 0, msg=recover.stderr)
+                    self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+                finally:
+                    ro_dir.chmod(0o755)
+
+            # 5. --disable writes disabled tombstone and strips active managed blocks.
+            app2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                ],
+                input=sample_worker_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(app2.returncode, 0)
+            dis = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--disable"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(dis.returncode, 0, msg=dis.stderr)
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+            disabled_doc = tomllib.loads(profile_path.read_text(encoding="utf-8"))
+            self.assertEqual(disabled_doc["status"], "disabled")
+            self.assertEqual(disabled_doc["human"]["managed_targets"], [])
+
+            # 6. Refuses writing worker state or managed targets inside an active git worktree.
+            worktree_repo = tmp_path / "active-repo"
+            worktree_repo.mkdir()
+            _git(worktree_repo, "init", "-b", "main")
+            repo_agents = worktree_repo / "AGENTS.md"
+            repo_agents.write_text("# Repo contract\n", encoding="utf-8")
+            refuse_target = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(repo_agents),
+                ],
+                input=sample_worker_toml,
+                cwd=worktree_repo,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(refuse_target.returncode, 0)
+            self.assertEqual(repo_agents.read_text(encoding="utf-8"), "# Repo contract\n")
 
 
 if __name__ == "__main__":

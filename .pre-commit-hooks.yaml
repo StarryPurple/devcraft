@@ -2,25 +2,25 @@
 # All hooks use script entrypoints so devcraft keeps a language-agnostic root
 # with zero root pyproject.toml requirement.
 - id: docs-check
-  name: better-docs deterministic gate
-  description: Run better-docs check-docs.sh against docs-check.conf in the target repository.
+  name: devcraft docs deterministic gate
+  description: Run devcraft check-docs.sh against .config/devcraft.toml in the target repository.
   entry: gates/check-docs.sh
   language: script
   pass_filenames: false
   always_run: true
 
 - id: bash-check
-  name: better-codebase Bash hygiene gate
-  description: Run better-codebase check-bash.sh on shell scripts in the target repository.
+  name: devcraft Bash hygiene gate
+  description: Run devcraft check-bash.sh on shell scripts in the target repository.
   entry: gates/check-bash.sh
   language: script
   types: [shell]
   pass_filenames: false
 
 - id: env-validate
-  name: better-env contract validator
-  description: Validate env-contract.toml / env-contract.json statically using bundled zero-dep better-env SDK.
+  name: devcraft env contract validator
+  description: Validate .config/devcraft.toml / .config/devcraft.json [env] statically using bundled zero-dep devcraft-env SDK.
   entry: gates/check-env.sh
   language: script
   pass_filenames: false
-  files: '^env-contract\.(toml|json)$'
+  files: '^\.config/devcraft\.(toml|json)$'

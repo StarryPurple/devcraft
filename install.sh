@@ -7,8 +7,9 @@ set -euo pipefail
 SCRIPT_DIR="$(CDPATH="" cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 INSTALL_DIR="${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}"
 CONFIG_DIR="${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}"
+CODEX_SKILLS_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 MANAGED_MARKER=".devcraft-managed"
-ALL_PILLARS=(docs codebase env devcraft)
+ALL_PILLARS=(docs codebase env collab research devcraft)
 ASSET_DIRS=(docs gates sdks templates protocols skills)
 
 MODE="release"
@@ -23,11 +24,11 @@ usage() {
 Usage: install.sh [options]
   --mode release|dev       Sync assets to $DEVCRAFT_HOME and link (release, default),
                            or link directly from this checkout (dev)
-  --all                    Install all pillars: docs,codebase,env,devcraft (default)
-  --only <csv>             Comma-separated pillars to install: docs,codebase,env,devcraft
+  --all                    Install all pillars: docs,codebase,env,collab,research,devcraft (default)
+  --only <csv>             Comma-separated pillars to install: docs,codebase,env,collab,research,devcraft
   --claude                 Also link skills into ~/.claude/skills
-  --codex                  Also link skills into ~/.codex/skills
-  --protocols              Also link protocols/ into ~/.config/devcraft/protocols
+  --codex                  Also link skills into ${CODEX_HOME:-~/.codex}/skills
+  --protocols              Also link protocols/ into ${DEVCRAFT_CONFIG:-~/.config/devcraft}/protocols
   --uninstall              Remove symlinks created by devcraft
   -h, --help               Show this help
 EOF
@@ -95,7 +96,7 @@ SELECTED_PILLARS=()
 if [[ -z "$ONLY_SPEC" ]]; then
   SELECTED_PILLARS=("${ALL_PILLARS[@]}")
 else
-  IFS=',' read -r -a RAW_PILLARS <<< "$ONLY_SPEC"
+  IFS=',' read -r -a RAW_PILLARS <<<"$ONLY_SPEC"
   for p in "${RAW_PILLARS[@]}"; do
     valid=0
     for allowed in "${ALL_PILLARS[@]}"; do
@@ -105,7 +106,7 @@ else
       fi
     done
     if [[ "$valid" -ne 1 ]]; then
-      echo "install.sh: unknown pillar '$p' (allowed: docs,codebase,env,devcraft)" >&2
+      echo "install.sh: unknown pillar '$p' (allowed: docs,codebase,env,collab,research,devcraft)" >&2
       exit 2
     fi
     already=0
@@ -130,7 +131,7 @@ if [[ "$LINK_CLAUDE" -eq 1 ]]; then
   TARGETS+=("$HOME/.claude/skills")
 fi
 if [[ "$LINK_CODEX" -eq 1 ]]; then
-  TARGETS+=("$HOME/.codex/skills")
+  TARGETS+=("$CODEX_SKILLS_DIR")
 fi
 
 resolve_dir_if_exists() {
@@ -276,7 +277,7 @@ fi
 mkdir -p "$INSTALL_DIR"
 RESOLVED_INSTALL="$(CDPATH="" cd "$INSTALL_DIR" && pwd -P)"
 if [[ "$RESOLVED_INSTALL" != "$SCRIPT_DIR" ]]; then
-  printf 'devcraft\n' > "$RESOLVED_INSTALL/$MANAGED_MARKER"
+  printf 'devcraft\n' >"$RESOLVED_INSTALL/$MANAGED_MARKER"
   if [[ "$MODE" == "release" ]]; then
     STAGE_DIR="$(mktemp -d "$RESOLVED_INSTALL/.staging.XXXXXX")"
     trap 'rm -rf "$STAGE_DIR"' EXIT
@@ -351,4 +352,4 @@ if [[ "$LINK_PROTOCOLS" -eq 1 ]]; then
 fi
 
 # Record installed skill list for auditability.
-printf '%s\n' "${SKILL_NAMES[@]}" > "$RESOLVED_INSTALL/.installed-skills"
+printf '%s\n' "${SKILL_NAMES[@]}" >"$RESOLVED_INSTALL/.installed-skills"

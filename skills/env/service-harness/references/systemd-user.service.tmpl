@@ -1,0 +1,24 @@
+# Copy to ~/.config/systemd/user/<service>.service
+# Enable once: loginctl enable-linger "$USER" && systemctl --user enable --now <service>.service
+
+[Unit]
+Description=<Service Name> (user-space rootless service)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/<path/to/repo>
+RuntimeDirectory=<service>
+RuntimeDirectoryMode=0700
+Environment="PYTHONUNBUFFERED=1"
+Environment="XDG_RUNTIME_DIR=%t"
+ExecStart=%h/<path/to/repo>/.venv/bin/python -u -m <package.entrypoint>
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=15s
+KillMode=control-group
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

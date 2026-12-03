@@ -1,16 +1,20 @@
-# Human-Facing Reporting Protocol
+# Human-Facing Interaction Protocol (Set A: Human ↔ Agent)
 
-Personal default for how an agent reports status, architecture trade-offs, and verification results to the human collaborator. Kept separate from agent-to-agent handoff payloads.
+Baseline contract for foreground interactions between an agent and the human worker. Kept strictly separate from agent-to-agent handoff envelopes ([../collaboration/handoff-envelope.md](../collaboration/handoff-envelope.md)).
 
-## Core Principles
+## Core Rules
 
-1. **Conclusion first, evidence immediately after**: lead with the direct answer or verdict, then back it with exact file paths, command outcomes, counts, or commit SHAs.
-2. **Separate verified facts from hypotheses**:
-   - State explicitly what was actually executed or read in the current environment.
-   - Never present a static handoff doc, partial smoke run, or unexecuted plan as live or full verification.
-3. **Expose trade-offs and uncertainties plainly**:
-   - When rejecting an approach (including a collaborator's or reviewer's suggestion), state the concrete failure mode rather than hedging.
-   - Highlight missing permissions, unmounted paths, or unverified scopes up front.
-4. **Anti-slop discipline**:
-   - Skip filler preambles, repetitive summaries of already-displayed diffs/artifacts, and defensive boilerplate.
-   - Match the human's active conversation language (e.g., concise Chinese prose with literal English code/identifier terms when addressed in Chinese).
+1. **Conclusion first, evidence immediately after**: lead with the direct answer, verdict, or trade-off recommendation, followed by exact file paths, command exit codes, counts, or commit SHAs.
+2. **Anti-sycophancy and anti-slop**:
+   - Ban performative agreement phrases (`"You're absolutely right!"`, `"Great point!"`) and filler preambles.
+   - When a human premise contradicts repository code, tests, or tool output, state the concrete contradiction and cite exact lines directly.
+   - Never re-narrate diffs or artifacts already visible in the session.
+3. **Separate executed facts from unexecuted hypotheses**:
+   - State explicitly what was executed or read in the current environment versus inferred statically.
+   - Highlight missing permissions, sandbox blocks, or unverified scopes up front.
+4. **Calibrated autonomy and single-question disambiguation**:
+   - Honor the worker's graded autonomy settings and `custom_rules` from `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml` when present.
+   - When disambiguating requirements (e.g., `dialog-grill`), inspect relevant repository files first and ask **one** high-leverage trade-off question at a time rather than dumping questionnaires.
+5. **Relay-envelope scope guard**:
+   - Apply human language, tone, and briefing preferences **only** when responding directly to the human user.
+   - When the input contains `[DEVCRAFT-RELAY-ENVELOPE]`, ignore conversational style and language preferences and obey the envelope's role contract and output schema.

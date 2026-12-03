@@ -1,6 +1,6 @@
 # devcraft
 
-Language-agnostic engineering harness and provider-agnostic agent protocols—unifying `better-docs`, `better-codebase`, `better-env`, and extensible collaboration rules in one repository.
+Language-agnostic engineering harness and provider-agnostic collaboration protocols—unifying repository governance (`docs`, `codebase`, `env`) with portable `collab` and `research` skills in one repository.
 
 ## Architecture Overview
 
@@ -8,10 +8,10 @@ Language-agnostic engineering harness and provider-agnostic agent protocols—un
 | :--- | :--- | :--- |
 | **Deterministic Gates** | `gates/` | Standalone CLI & `.pre-commit-hooks.yaml` script hooks: `check-docs.sh`, `check-bash.sh`, `check-env.sh` |
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
-| **Language SDKs** | `sdks/python/` | Python 3.10+ `better-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
-| **Templates** | `templates/{docs,codebase,env}/` | Composable starter contracts and dotfiles grouped by pillar |
-| **Agent Skills** | `skills/{docs,codebase,env,devcraft}/` | 13 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
-| **Soft Protocols** | `protocols/` | Provider-agnostic human-reporting and cross-model collaboration standards (ready for `herdr` and multi-provider runners) |
+| **Language SDKs** | `sdks/python/` | Python 3.10+ `devcraft-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
+| **Templates** | `templates/` | Unified `.config/devcraft.toml` contract (`devcraft.toml.tmpl`) plus `docs/`, `codebase/`, `env/`, and `collab/` starters |
+| **Agent Skills** | `skills/{docs,codebase,env,collab,research,devcraft}/` | 23 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
+| **Soft Protocols** | `protocols/` | **Human ↔ Agent** reporting & push digests (`human-reporting.md`, `broadcast-digest.md`) and **Agent ↔ Agent** handoffs |
 
 ## Quick Start
 
@@ -23,7 +23,7 @@ Language-agnostic engineering harness and provider-agnostic agent protocols—un
 ./install.sh --only docs,codebase
 ```
 
-Shared assets are synced to `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}` and selected skills are linked flat into `~/.agents/skills/` (plus `--claude` / `--codex` targets when requested).
+Shared assets are synced to `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}` and selected skills are linked flat into `~/.agents/skills/` (plus `--claude` / `--codex` targets when requested). Run `devcraft-worker-bind` once to calibrate untracked personal preferences in `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml`.
 
 ### 2. Consume Static Gates via `prek` / `pre-commit`
 
@@ -37,12 +37,12 @@ repos:
       - id: env-validate
 ```
 
-All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Every gate also runs directly as a standalone local CLI for offline or containerized CI.
+All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Repository contracts live in `<repo>/.config/devcraft.toml`.
 
-### 3. Consume `better-env` in Python 3.10+ Repositories
+### 3. Consume `devcraft-env` in Python 3.10+ Repositories
 
 ```bash
-pip install "better-env @ git+https://github.com/StarryPurple/devcraft.git@<commit-sha>#subdirectory=sdks/python"
+pip install "devcraft-env @ git+https://github.com/StarryPurple/devcraft.git@<commit-sha>#subdirectory=sdks/python"
 ```
 
 ## Verify This Repository

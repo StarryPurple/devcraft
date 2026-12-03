@@ -1,6 +1,6 @@
 ### Split-by-surface ownership (`split-by-surface`)
 
-Path rules in `docs-check.conf` evaluate top-to-bottom (first match wins); unmatched paths fall back to `language_primary`.
+Path rules in `.config/devcraft.toml` (`[docs].surface_rules`) evaluate top-to-bottom (first match wins); unmatched paths fall back to `language_primary`.
 
 | Path glob | Locale (`en` \| `zh`) | Role (`owner` \| `derived`) | Rule |
 | :--- | :--- | :--- | :--- |

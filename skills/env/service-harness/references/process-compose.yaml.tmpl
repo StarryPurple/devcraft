@@ -1,0 +1,38 @@
+# Process Compose rootless multi-process config (https://github.com/F1bonacc1/process-compose)
+# Prepare private node-local socket dir (safe even when $USER is unset in containers):
+#   SVC_RUNTIME_DIR="/tmp/svc-$(id -u)-<service>"
+#   install -d -m 0700 "$SVC_RUNTIME_DIR" && [ ! -L "$SVC_RUNTIME_DIR" ] && [ -O "$SVC_RUNTIME_DIR" ]
+# Start:  PC_SOCKET_PATH="$SVC_RUNTIME_DIR/pc.sock" process-compose up -D -f process-compose.yaml
+# Manage: PC_SOCKET_PATH="$SVC_RUNTIME_DIR/pc.sock" process-compose process list | down
+
+version: "0.5"
+log_location: <abs_log_dir>/process-compose.log
+log_configuration:
+  rotation:
+    max_size_mb: 20
+    max_backups: 5
+
+processes:
+  event_bus:
+    working_dir: <abs_repo_dir>
+    command: <abs_event_bus_cmd>
+    availability:
+      restart: on_failure
+      backoff_seconds: 3
+
+  bot:
+    working_dir: <abs_repo_dir>
+    command: <abs_repo_dir>/.venv/bin/python -u -m <package.cli> bot
+    depends_on:
+      event_bus:
+        condition: process_started
+    availability:
+      restart: on_failure
+      backoff_seconds: 3
+
+  daemon:
+    working_dir: <abs_repo_dir>
+    command: <abs_repo_dir>/.venv/bin/python -u -m <package.cli> daemon
+    availability:
+      restart: on_failure
+      backoff_seconds: 5

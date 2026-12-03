@@ -1,0 +1,44 @@
+# Unified devcraft repository contract (committed at <repo>/.config/devcraft.toml).
+# Only [docs] and [env] are allowed here; worker-local settings belong in ~/.config/devcraft/worker.toml.
+schema_version = 1
+
+[docs]
+kit_version = "0.2.0"
+language_mode = "{{LANGUAGE_MODE}}"
+language_primary = "{{LANGUAGE_PRIMARY}}"
+features = { notes = {{FEATURE_NOTES}}, empirical_records = {{FEATURE_EMPIRICAL_RECORDS}}, archive_seal = {{FEATURE_ARCHIVE_SEAL}}, budgets = {{FEATURE_BUDGETS}} }
+
+# Optional path-level language rules for split-by-surface ("<glob>|<en|zh>|<owner|derived>"):
+# surface_rules = ["docs/contracts/**|en|owner", "docs/guides/**|zh|derived"]
+
+# Optional custom note classes, grandfathered notes, excludes, subtrees, and submodules:
+# note_classes = ["feature", "bug-fix", "architecture", "simplification", "process", "testing"]
+# grandfathered_notes = [".agents/notes/implemented/architecture/YYYY-MM-DD-legacy.md"]
+# exclude = ["third_party", "generated/api.md"]
+# subtrees = ["packages/core"]
+# submodule_owned = ["libs/mod|git@github.com:org/mod.git|docs,notes"]
+# submodule_shared = ["libs/shared"]
+# submodule_external = ["third_party/upstream"]
+
+# Uncomment for existing standing docs when features.budgets = true:
+# [docs.budgets]
+# "AGENTS.md" = 1000
+# "docs/AGENTS.md" = 1000
+# "README.md" = 800
+
+# Optional external prose/link hooks (copy matching configs from gates/optional/ when used):
+# hook_required = ["lychee"]
+# hook_advisory = ["lychee", "vale"]
+
+# Optional [env] local-resource contract (uncomment when using the env pillar):
+# [env.consumer]
+# mode = "sdk"
+# owner_path = "src/project/env.py"
+#
+# [env.resources.openai_api_key]
+# type = "string"
+# role = "secret"
+# required = true
+# sensitive = true
+# consumer_key = "OPENAI_API_KEY"
+# description = "API key for model inference endpoints"

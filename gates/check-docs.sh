@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# better-docs universal deterministic documentation check gate.
-# Specification: docs/check-spec.md (diagnostics BD001–BD070 hard-fail, BD901–BD903 advisory).
-# Prerequisites: bash (>= 4.4), POSIX awk/utilities, git (unless --no-git), sha256sum or shasum.
+# devcraft universal deterministic documentation check gate.
+# Specification: docs/docs-spec.md (diagnostics BD001–BD070 hard-fail, BD901–BD903 advisory).
+# Prerequisites: bash (>= 4.4), python3 (>= 3.11, or 3.10 + tomli for TOML), POSIX awk/utilities, git (unless --no-git), sha256sum or shasum.
 
 set -uo pipefail
 
-KIT_VERSION_BUILT="0.1.0"
+KIT_VERSION_BUILT="0.2.0"
 
 ROOT="."
 CONFIG_PATH=""
@@ -22,8 +22,8 @@ usage() {
   cat <<'EOF'
 Usage: check-docs.sh [options]
   --root <dir>         Target repository root (default: .)
-  --config <path>      Config file path (default: <root>/docs-check.conf)
-  --ci                 CI mode: requires git worktree and --base-ref (or BETTER_DOCS_BASE_REF) != HEAD; incompatible with --seal and --no-git
+  --config <path>      Config file path (default: <root>/.config/devcraft.toml or .json)
+  --ci                 CI mode: requires git worktree and --base-ref (or DEVCRAFT_DOCS_BASE_REF) != HEAD; incompatible with --seal and --no-git
   --base-ref <ref>     Git baseline ref for append-only archive seal checks
   --seal               Verify existing seals, then rewrite path-sorted manifest.sha256; incompatible with --ci
   --probes             Emit advisory EN/ZH lexical recall diagnostics (BD901; never changes exit code)
@@ -117,23 +117,56 @@ if [[ -z "$ROOT" || ! -d "$ROOT" ]]; then
 fi
 ROOT="$(cd "$ROOT" && pwd -P)"
 
+DUAL_CONFIG_COLLISION=0
 if [[ "$CONFIG_SET" -eq 1 ]]; then
   if [[ -z "$CONFIG_PATH" ]]; then
     echo "check-docs.sh: --config requires a non-empty path" >&2
     exit 2
   fi
   CONFIG_DISPLAY="$CONFIG_PATH"
+  if [[ ! -f "$CONFIG_PATH" ]]; then
+    echo "check-docs.sh: config file not found: $CONFIG_PATH" >&2
+    exit 2
+  fi
 else
-  CONFIG_PATH="$ROOT/docs-check.conf"
-  CONFIG_DISPLAY="docs-check.conf"
-fi
-
-if [[ ! -f "$CONFIG_PATH" ]]; then
-  echo "check-docs.sh: config file not found: $CONFIG_PATH" >&2
-  exit 2
+  TOML_CFG="$ROOT/.config/devcraft.toml"
+  JSON_CFG="$ROOT/.config/devcraft.json"
+  if [[ -f "$TOML_CFG" && -f "$JSON_CFG" ]]; then
+    DUAL_CONFIG_COLLISION=1
+    CONFIG_PATH="$TOML_CFG"
+    CONFIG_DISPLAY=".config/devcraft.toml"
+  elif [[ -f "$TOML_CFG" ]]; then
+    CONFIG_PATH="$TOML_CFG"
+    CONFIG_DISPLAY=".config/devcraft.toml"
+  elif [[ -f "$JSON_CFG" ]]; then
+    CONFIG_PATH="$JSON_CFG"
+    CONFIG_DISPLAY=".config/devcraft.json"
+  else
+    echo "check-docs.sh: config file not found: $TOML_CFG" >&2
+    exit 2
+  fi
 fi
 
 # Prerequisite checks
+PYTHON_BIN="${DEVCRAFT_PYTHON:-}"
+if [[ -z "$PYTHON_BIN" ]]; then
+  if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; then
+    PYTHON_BIN="python3"
+  elif command -v python3.11 >/dev/null 2>&1; then
+    PYTHON_BIN="python3.11"
+  elif command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
+    PYTHON_BIN="python3"
+  elif command -v python3.10 >/dev/null 2>&1; then
+    PYTHON_BIN="python3.10"
+  else
+    echo "check-docs.sh: missing prerequisite 'python3' (>= 3.10; set DEVCRAFT_PYTHON to override)" >&2
+    exit 2
+  fi
+fi
+if ! command -v "$PYTHON_BIN" >/dev/null 2>&1 && [[ ! -x "$PYTHON_BIN" ]]; then
+  echo "check-docs.sh: DEVCRAFT_PYTHON is not executable: $PYTHON_BIN" >&2
+  exit 2
+fi
 if ! command -v awk >/dev/null 2>&1; then
   echo "check-docs.sh: missing prerequisite 'awk'" >&2
   exit 2
@@ -229,66 +262,248 @@ declare -a BUDGETS=()
 declare -a HOOKS_REQUIRED=()
 declare -a HOOKS_ADVISORY=()
 
-line_no=0
-while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
-  line_no=$((line_no + 1))
-  line="${raw_line%$'\r'}"
-  if [[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*# ]]; then
-    continue
-  fi
-  line="$(printf '%s' "$line" | sed -E 's/[[:space:]]+#.*$//')"
-  line="$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
-  if [[ "$line" != *=* ]]; then
-    fail "BD002" "$CONFIG_DISPLAY:$line_no" "malformed config line (expected key=value)"
-    continue
-  fi
-  key="${line%%=*}"
-  val="${line#*=}"
-  key="$(printf '%s' "$key" | sed -E 's/[[:space:]]+$//')"
-  val="$(printf '%s' "$val" | sed -E 's/^[[:space:]]+//')"
+if [[ "$DUAL_CONFIG_COLLISION" -eq 1 ]]; then
+  fail "BD002" "$CONFIG_DISPLAY" "both .config/devcraft.toml and .config/devcraft.json exist; keep one contract format"
+  printf 'check-docs: FAILED (%d violation(s))\n' "$FAILURES" >&2
+  exit 1
+fi
 
-  case "$key" in
-    kit_version) KIT_VERSION="$val" ;;
-    language_mode) LANGUAGE_MODE="$val" ;;
-    language_primary) LANGUAGE_PRIMARY="$val" ;;
-    surface_rule)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "surface_rule must not be empty"; else SURFACE_RULES+=("$val"); fi
-      ;;
-    feature_notes) FEATURE_NOTES="$val" ;;
-    feature_empirical_records) FEATURE_EMPIRICAL_RECORDS="$val" ;;
-    feature_archive_seal) FEATURE_ARCHIVE_SEAL="$val" ;;
-    feature_budgets) FEATURE_BUDGETS="$val" ;;
-    note_classes) NOTE_CLASSES="$val" ;;
-    grandfathered_note)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "grandfathered_note must not be empty"; else GRANDFATHERED_NOTES+=("$val"); fi
-      ;;
-    exclude)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "exclude must not be empty"; else EXCLUDES+=("$val"); fi
-      ;;
-    subtree)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "subtree must not be empty"; else SUBTREES+=("$val"); fi
-      ;;
-    submodule_owned)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "submodule_owned must not be empty"; else SUBMODULE_OWNED+=("$val"); fi
-      ;;
-    submodule_shared)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "submodule_shared must not be empty"; else SUBMODULE_SHARED+=("$val"); fi
-      ;;
-    submodule_external)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "submodule_external must not be empty"; else SUBMODULE_EXTERNAL+=("$val"); fi
-      ;;
-    budget)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "budget must not be empty"; else BUDGETS+=("$val"); fi
-      ;;
-    hook_required)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "hook_required must not be empty"; else HOOKS_REQUIRED+=("$val"); fi
-      ;;
-    hook_advisory)
-      if [[ -z "$val" ]]; then fail "BD002" "$CONFIG_DISPLAY:$line_no" "hook_advisory must not be empty"; else HOOKS_ADVISORY+=("$val"); fi
-      ;;
-    *) fail "BD002" "$CONFIG_DISPLAY:$line_no" "unknown config key '$key'" ;;
+CFG_OUT_FILE="$(mktemp)"
+CFG_RC=0
+"$PYTHON_BIN" - "$CONFIG_PATH" >"$CFG_OUT_FILE" <<'PYEOF' || CFG_RC=$?
+import json
+import os
+import stat
+import sys
+
+cfg_path = sys.argv[1]
+
+
+def emit(tag: str, key: str, val: str = "") -> None:
+    sys.stdout.write(f"{tag}\x1f{key}\x1f{val}\0")
+
+
+def bad_scalar(s: str) -> bool:
+    return "\x00" in s or "\n" in s or "\r" in s
+
+
+flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+try:
+    fd = os.open(cfg_path, flags)
+except OSError as exc:
+    sys.stderr.write(f"check-docs.sh: unable to open config: {exc}\n")
+    raise SystemExit(2)
+
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        emit("ERR", "config", "config path must be a regular file")
+        raise SystemExit(3)
+    chunks = []
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        chunks.append(chunk)
+    raw_bytes = b"".join(chunks)
+finally:
+    os.close(fd)
+
+if b"\x00" in raw_bytes:
+    emit("ERR", "config", "config file must not contain NUL bytes")
+    raise SystemExit(3)
+
+try:
+    raw_text = raw_bytes.decode("utf-8")
+except UnicodeDecodeError:
+    emit("ERR", "config", "config file must be valid UTF-8")
+    raise SystemExit(3)
+
+ext = os.path.splitext(cfg_path)[1].lower()
+if ext == ".json":
+    def _no_dups(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError(f"duplicate JSON key '{k}'")
+            obj[k] = v
+        return obj
+
+    try:
+        data = json.loads(raw_text, object_pairs_hook=_no_dups)
+    except Exception as exc:
+        emit("ERR", "config", f"invalid JSON in config ({exc})")
+        raise SystemExit(3)
+elif ext == ".toml":
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        try:
+            import tomli as tomllib
+        except ModuleNotFoundError:
+            sys.stderr.write(
+                "check-docs.sh: Python 3.10 requires 'tomli' to parse TOML configs\n"
+            )
+            raise SystemExit(2)
+    try:
+        data = tomllib.loads(raw_text)
+    except Exception as exc:
+        emit("ERR", "config", f"invalid TOML in config ({exc})")
+        raise SystemExit(3)
+else:
+    emit("ERR", "config", f"unsupported config extension '{ext}' (expected .toml or .json)")
+    raise SystemExit(3)
+
+if not isinstance(data, dict):
+    emit("ERR", "config", "root config document must be a table/object")
+    raise SystemExit(3)
+
+version = data.get("schema_version")
+if type(version) is not int or version != 1:
+    emit("ERR", "schema_version", "unsupported or missing schema_version (expected integer 1)")
+
+allowed_root = {"schema_version", "docs", "env"}
+for rk in sorted(set(data) - allowed_root):
+    emit("ERR", rk, f"unknown top-level key '{rk}' (allowed: schema_version, docs, env)")
+
+if "env" in data and not isinstance(data["env"], dict):
+    emit("ERR", "env", "[env] section must be a table")
+
+if "docs" not in data or not isinstance(data["docs"], dict):
+    emit("ERR", "docs", "missing or invalid [docs] table")
+    raise SystemExit(3)
+
+docs = data["docs"]
+allowed_docs = {
+    "kit_version",
+    "language_mode",
+    "language_primary",
+    "features",
+    "note_classes",
+    "surface_rules",
+    "grandfathered_notes",
+    "exclude",
+    "subtrees",
+    "submodule_owned",
+    "submodule_shared",
+    "submodule_external",
+    "budgets",
+    "hook_required",
+    "hook_advisory",
+}
+for dk in sorted(set(docs) - allowed_docs):
+    emit("ERR", dk, f"unknown [docs] key '{dk}'")
+
+for sk in ("kit_version", "language_mode", "language_primary"):
+    if sk in docs:
+        sv = docs[sk]
+        if not isinstance(sv, str) or bad_scalar(sv):
+            emit("ERR", sk, f"[docs].{sk} must be a single-line string")
+        else:
+            emit("SET", sk, sv)
+
+if "features" in docs:
+    feats = docs["features"]
+    if not isinstance(feats, dict):
+        emit("ERR", "features", "[docs].features must be a table")
+    else:
+        allowed_feats = {"notes", "empirical_records", "archive_seal", "budgets"}
+        for fk in sorted(set(feats) - allowed_feats):
+            emit("ERR", f"features.{fk}", f"unknown feature flag '{fk}'")
+        for fk in ("notes", "empirical_records", "archive_seal", "budgets"):
+            if fk in feats:
+                fv = feats[fk]
+                if type(fv) is not bool:
+                    emit("ERR", f"features.{fk}", f"features.{fk} must be a boolean")
+                else:
+                    emit("SET", f"feature_{fk}", "true" if fv else "false")
+
+if "note_classes" in docs:
+    nc = docs["note_classes"]
+    if not isinstance(nc, list) or len(nc) == 0 or not all(isinstance(x, str) and not bad_scalar(x) and "," not in x for x in nc):
+        emit("ERR", "note_classes", "[docs].note_classes must be a non-empty list of strings")
+        emit("SET", "note_classes", "")
+    else:
+        emit("SET", "note_classes", ",".join(nc))
+
+list_map = (
+    ("surface_rules", "surface_rule"),
+    ("grandfathered_notes", "grandfathered_note"),
+    ("exclude", "exclude"),
+    ("subtrees", "subtree"),
+    ("submodule_owned", "submodule_owned"),
+    ("submodule_shared", "submodule_shared"),
+    ("submodule_external", "submodule_external"),
+    ("hook_required", "hook_required"),
+    ("hook_advisory", "hook_advisory"),
+)
+for list_key, single_key in list_map:
+    if list_key not in docs:
+        continue
+    lv = docs[list_key]
+    if not isinstance(lv, list):
+        emit("ERR", list_key, f"[docs].{list_key} must be a list of strings")
+        continue
+    for item in lv:
+        if not isinstance(item, str) or not item or bad_scalar(item):
+            emit("ERR", list_key, f"[docs].{list_key} entries must be non-empty single-line strings")
+        else:
+            emit("SET", single_key, item)
+
+if "budgets" in docs:
+    bmap = docs["budgets"]
+    if not isinstance(bmap, dict):
+        emit("ERR", "budgets", "[docs].budgets must be a table mapping path to integer")
+    else:
+        for bp, bv in bmap.items():
+            if not isinstance(bp, str) or not bp or ":" in bp or bad_scalar(bp):
+                emit("ERR", "budgets", f"invalid budget path key '{bp}'")
+            elif type(bv) is not int or bv < 1:
+                emit("ERR", "budgets", f"budget for '{bp}' must be a positive integer")
+            else:
+                emit("SET", "budget", f"{bp}:{bv}")
+PYEOF
+
+if [[ "$CFG_RC" -eq 2 ]]; then
+  rm -f "$CFG_OUT_FILE"
+  exit 2
+fi
+
+while IFS=$'\x1f' read -r -d '' rec_tag rec_key rec_val; do
+  if [[ "$rec_tag" == "ERR" ]]; then
+    fail "BD002" "$CONFIG_DISPLAY" "$rec_val"
+    continue
+  fi
+  case "$rec_key" in
+    kit_version) KIT_VERSION="$rec_val" ;;
+    language_mode) LANGUAGE_MODE="$rec_val" ;;
+    language_primary) LANGUAGE_PRIMARY="$rec_val" ;;
+    surface_rule) SURFACE_RULES+=("$rec_val") ;;
+    feature_notes) FEATURE_NOTES="$rec_val" ;;
+    feature_empirical_records) FEATURE_EMPIRICAL_RECORDS="$rec_val" ;;
+    feature_archive_seal) FEATURE_ARCHIVE_SEAL="$rec_val" ;;
+    feature_budgets) FEATURE_BUDGETS="$rec_val" ;;
+    note_classes) NOTE_CLASSES="$rec_val" ;;
+    grandfathered_note) GRANDFATHERED_NOTES+=("$rec_val") ;;
+    exclude) EXCLUDES+=("$rec_val") ;;
+    subtree) SUBTREES+=("$rec_val") ;;
+    submodule_owned) SUBMODULE_OWNED+=("$rec_val") ;;
+    submodule_shared) SUBMODULE_SHARED+=("$rec_val") ;;
+    submodule_external) SUBMODULE_EXTERNAL+=("$rec_val") ;;
+    budget) BUDGETS+=("$rec_val") ;;
+    hook_required) HOOKS_REQUIRED+=("$rec_val") ;;
+    hook_advisory) HOOKS_ADVISORY+=("$rec_val") ;;
   esac
-done <"$CONFIG_PATH"
+done <"$CFG_OUT_FILE"
+rm -f "$CFG_OUT_FILE"
+
+if [[ "$CFG_RC" -ne 0 ]]; then
+  if [[ "$FAILURES" -eq 0 ]]; then
+    fail "BD002" "$CONFIG_DISPLAY" "failed to parse configuration"
+  fi
+  printf 'check-docs: FAILED (%d violation(s))\n' "$FAILURES" >&2
+  exit 1
+fi
 
 is_bool() { [[ "$1" == "true" || "$1" == "false" ]]; }
 
@@ -402,8 +617,8 @@ EXPLICIT_BASE_REF=0
 EFFECTIVE_BASE_REF="$BASE_REF"
 if [[ -n "$BASE_REF" ]]; then
   EXPLICIT_BASE_REF=1
-elif [[ -n "${BETTER_DOCS_BASE_REF:-}" ]]; then
-  EFFECTIVE_BASE_REF="$BETTER_DOCS_BASE_REF"
+elif [[ -n "${DEVCRAFT_DOCS_BASE_REF:-}" ]]; then
+  EFFECTIVE_BASE_REF="$DEVCRAFT_DOCS_BASE_REF"
   EXPLICIT_BASE_REF=1
 fi
 
@@ -412,7 +627,7 @@ BASE_REF_FAILED=0
 MANIFEST_REL=".agents/notes/archived/manifest.sha256"
 if [[ "$CI_MODE" -eq 1 ]]; then
   if [[ -z "$EFFECTIVE_BASE_REF" ]]; then
-    fail "BD040" "$MANIFEST_REL" "--ci requires --base-ref or BETTER_DOCS_BASE_REF"
+    fail "BD040" "$MANIFEST_REL" "--ci requires --base-ref or DEVCRAFT_DOCS_BASE_REF"
     BASE_REF_FAILED=1
   else
     head_sha="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null || true)"
@@ -1285,7 +1500,7 @@ VALE_FILES=()
 for rel_file in "${ACTIVE_MD_FILES[@]}"; do
   LYCHEE_FILES+=("$(escape_lychee_glob "$ROOT/$rel_file")")
   case "$rel_file" in
-    skills/prose-standard/references/* | .agents/skills/prose-standard/references/*) continue ;;
+    skills/prose-standard/references/* | skills/docs/prose-standard/references/* | .agents/skills/prose-standard/references/*) continue ;;
   esac
   is_concluded_record_file "$rel_file" && continue
   VALE_FILES+=("$ROOT/$rel_file")

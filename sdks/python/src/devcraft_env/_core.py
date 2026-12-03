@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Zero-dependency reference resolver and CLI doctor for better-env.
+"""Zero-dependency reference resolver and CLI doctor for devcraft-env.
 
-Implements docs/contract-spec.md with single-resolver parity between
+Implements docs/env-contract-spec.md with single-resolver parity between
 application code and headless pre-flight checks (local, SLURM, containers).
 """
 
@@ -21,15 +21,21 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
+
+def _get_tomllib() -> Any:
+    if sys.version_info >= (3, 11):
+        import tomllib
+
+        return tomllib
     try:
-        import tomli as tomllib  # type: ignore[import-not-found]
+        import tomli  # type: ignore[import-not-found]
+
+        return tomli
     except ModuleNotFoundError as exc:
         raise ImportError(
-            "better-env requires Python 3.11+ (stdlib tomllib) or 'tomli' on Python 3.10"
+            "devcraft-env requires Python 3.11+ (stdlib tomllib) or 'tomli' on Python 3.10 for TOML files"
         ) from exc
+
 
 SCHEMA_VERSION = 1
 RESOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -39,7 +45,8 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 URL_CRED_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s@]+:[^/\s@]*@")
 
-ALLOWED_CONTRACT_KEYS = {"schema_version", "consumer", "resources"}
+ALLOWED_ROOT_KEYS = {"schema_version", "docs", "env"}
+ALLOWED_CONTRACT_KEYS = {"consumer", "resources"}
 ALLOWED_CONSUMER_KEYS = {"mode", "owner_path", "symlink_root"}
 ALLOWED_RESOURCE_KEYS = {
     "type",
@@ -67,7 +74,7 @@ STRATEGY_KEYS = {
 FORBIDDEN_SYMLINK_PREFIXES = (".agents/notes", ".agents/records")
 
 
-class BetterEnvError(Exception):
+class DevcraftEnvError(Exception):
     """Structured error carrying a canonical status code and zero secret values."""
 
     def __init__(self, code: str, message: str, resource_id: str | None = None) -> None:
@@ -77,7 +84,7 @@ class BetterEnvError(Exception):
         self.resource_id = resource_id
 
 
-class DotenvParseError(BetterEnvError):
+class DotenvParseError(DevcraftEnvError):
     """Raised on dotenv syntax failure; reports line number only, never line text."""
 
     def __init__(self, line_number: int) -> None:
@@ -108,6 +115,7 @@ class Contract:
     resources: dict[str, ResourceSpec]
     consumer: dict[str, str] = field(default_factory=dict)
     source_path: Path | None = None
+    has_env_section: bool = True
 
 
 @dataclass(frozen=True)
@@ -167,7 +175,7 @@ def _json_no_duplicates_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     obj: dict[str, Any] = {}
     for k, v in pairs:
         if k in obj:
-            raise BetterEnvError("BE002", "duplicate key in JSON configuration")
+            raise DevcraftEnvError("BE002", "duplicate key in JSON configuration")
         obj[k] = v
     return obj
 
@@ -180,12 +188,12 @@ def _read_regular_file_bytes(path: Path, error_code: str) -> bytes:
     try:
         fd = os.open(path, flags)
     except OSError as exc:
-        raise BetterEnvError(error_code, f"unable to open file: {path.name}") from exc
+        raise DevcraftEnvError(error_code, f"unable to open file: {path.name}") from exc
 
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise BetterEnvError(error_code, f"expected regular file: {path.name}")
+            raise DevcraftEnvError(error_code, f"expected regular file: {path.name}")
         chunks: list[bytes] = []
         while True:
             chunk = os.read(fd, 65536)
@@ -193,17 +201,17 @@ def _read_regular_file_bytes(path: Path, error_code: str) -> bytes:
                 break
             chunks.append(chunk)
         return b"".join(chunks)
-    except BetterEnvError:
+    except DevcraftEnvError:
         raise
     except OSError as exc:
-        raise BetterEnvError(error_code, f"unable to read file: {path.name}") from exc
+        raise DevcraftEnvError(error_code, f"unable to read file: {path.name}") from exc
     finally:
         os.close(fd)
 
 
 def _load_structured_file(path: Path) -> dict[str, Any]:
     if not path.exists():
-        raise BetterEnvError("BE002", f"config file not found: {path.name}")
+        raise DevcraftEnvError("BE002", f"config file not found: {path.name}")
     suffix = path.suffix.lower()
     raw_bytes = _read_regular_file_bytes(path, "BE002")
     if suffix == ".json":
@@ -212,20 +220,21 @@ def _load_structured_file(path: Path) -> dict[str, Any]:
                 raw_bytes.decode("utf-8"),
                 object_pairs_hook=_json_no_duplicates_hook,
             )
-        except BetterEnvError:
+        except DevcraftEnvError:
             raise
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise BetterEnvError("BE002", f"invalid JSON in {path.name}") from exc
+            raise DevcraftEnvError("BE002", f"invalid JSON in {path.name}") from exc
     elif suffix == ".toml":
+        tomllib = _get_tomllib()
         try:
             data = tomllib.loads(raw_bytes.decode("utf-8"))
         except Exception as exc:
-            raise BetterEnvError("BE002", f"invalid TOML in {path.name}") from exc
+            raise DevcraftEnvError("BE002", f"invalid TOML in {path.name}") from exc
     else:
-        raise BetterEnvError("BE002", f"unsupported config extension: {suffix}")
+        raise DevcraftEnvError("BE002", f"unsupported config extension: {suffix}")
 
     if not isinstance(data, dict):
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002", f"root document in {path.name} must be a table/object"
         )
     return data
@@ -233,19 +242,19 @@ def _load_structured_file(path: Path) -> dict[str, Any]:
 
 def _validate_relative_subpath(raw_path: str, field_name: str, resource_id: str) -> str:
     if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002", f"invalid {field_name} for {resource_id}", resource_id
         )
     normalized = raw_path.replace("\\", "/")
     if normalized.startswith("/") or WINDOWS_DRIVE_RE.match(normalized):
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002",
             f"{field_name} must be relative for {resource_id}",
             resource_id,
         )
     parts = [p for p in normalized.split("/") if p not in ("", ".")]
     if not parts or any(p == ".." for p in parts):
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002",
             f"{field_name} must not traverse upward for {resource_id}",
             resource_id,
@@ -254,72 +263,97 @@ def _validate_relative_subpath(raw_path: str, field_name: str, resource_id: str)
 
 
 def find_contract_path(repo_root: Path) -> Path:
-    toml_path = repo_root / "env-contract.toml"
-    json_path = repo_root / "env-contract.json"
+    config_dir = repo_root / ".config"
+    toml_path = config_dir / "devcraft.toml"
+    json_path = config_dir / "devcraft.json"
     if toml_path.exists() and json_path.exists():
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002",
-            "both env-contract.toml and env-contract.json exist; keep one contract format",
+            "both .config/devcraft.toml and .config/devcraft.json exist; keep one contract format",
         )
     if toml_path.exists():
         return toml_path
     if json_path.exists():
         return json_path
-    raise BetterEnvError(
-        "BE002", "missing env-contract.toml (or env-contract.json) at repo root"
+    raise DevcraftEnvError(
+        "BE002", "missing .config/devcraft.toml (or .config/devcraft.json)"
     )
 
 
-def load_contract(contract_path: Path) -> Contract:
+def load_contract(
+    contract_path: Path, *, allow_missing_env: bool = False
+) -> Contract:
     data = _load_structured_file(contract_path)
 
     version = data.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE001", f"unsupported schema_version (expected {SCHEMA_VERSION})"
         )
 
-    unknown_top = set(data) - ALLOWED_CONTRACT_KEYS
+    unknown_top = set(data) - ALLOWED_ROOT_KEYS
     if unknown_top:
-        raise BetterEnvError("BE002", "unknown top-level key in contract")
+        raise DevcraftEnvError("BE002", "unknown top-level key in contract")
 
-    consumer_raw = data.get("consumer", {})
+    if "docs" in data and not isinstance(data["docs"], dict):
+        raise DevcraftEnvError("BE002", "docs section must be a table")
+
+    if "env" not in data:
+        if allow_missing_env:
+            return Contract(
+                schema_version=SCHEMA_VERSION,
+                resources={},
+                consumer={},
+                source_path=contract_path,
+                has_env_section=False,
+            )
+        raise DevcraftEnvError("BE002", "missing [env] table in contract")
+
+    env_data = data["env"]
+    if not isinstance(env_data, dict):
+        raise DevcraftEnvError("BE002", "env section must be a table")
+
+    unknown_env = set(env_data) - ALLOWED_CONTRACT_KEYS
+    if unknown_env:
+        raise DevcraftEnvError("BE002", "unknown key in [env] table")
+
+    consumer_raw = env_data.get("consumer", {})
     if not isinstance(consumer_raw, dict):
-        raise BetterEnvError("BE002", "consumer must be a table")
+        raise DevcraftEnvError("BE002", "env.consumer must be a table")
     unknown_consumer = set(consumer_raw) - ALLOWED_CONSUMER_KEYS
     if unknown_consumer:
-        raise BetterEnvError("BE002", "unknown key in consumer table")
+        raise DevcraftEnvError("BE002", "unknown key in env.consumer table")
     consumer: dict[str, str] = {}
     for k, v in consumer_raw.items():
         if not isinstance(v, str) or not v:
-            raise BetterEnvError("BE002", f"consumer.{k} must be a non-empty string")
+            raise DevcraftEnvError("BE002", f"consumer.{k} must be a non-empty string")
         consumer[k] = v
 
-    resources_raw = data.get("resources")
+    resources_raw = env_data.get("resources")
     if not isinstance(resources_raw, dict):
-        raise BetterEnvError("BE002", "resources must be a table")
+        raise DevcraftEnvError("BE002", "env.resources must be a table")
 
     resources: dict[str, ResourceSpec] = {}
     seen_consumer_keys: set[str] = set()
 
     for res_id, entry in resources_raw.items():
         if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
-            raise BetterEnvError("BE002", "invalid resource id in contract")
+            raise DevcraftEnvError("BE002", "invalid resource id in contract")
         if not isinstance(entry, dict):
-            raise BetterEnvError("BE002", f"resource {res_id} must be a table", res_id)
+            raise DevcraftEnvError("BE002", f"resource {res_id} must be a table", res_id)
 
         unknown_fields = set(entry) - ALLOWED_RESOURCE_KEYS
         if unknown_fields:
-            raise BetterEnvError("BE002", f"unknown field on resource {res_id}", res_id)
+            raise DevcraftEnvError("BE002", f"unknown field on resource {res_id}", res_id)
 
         res_type = entry.get("type")
         if not isinstance(res_type, str) or res_type not in ALLOWED_RESOURCE_TYPES:
-            raise BetterEnvError("BE002", f"invalid type on {res_id}", res_id)
+            raise DevcraftEnvError("BE002", f"invalid type on {res_id}", res_id)
 
         required = entry.get("required")
         sensitive = entry.get("sensitive")
         if not isinstance(required, bool) or not isinstance(sensitive, bool):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002",
                 f"required and sensitive must be booleans on {res_id}",
                 res_id,
@@ -329,18 +363,18 @@ def load_contract(contract_path: Path) -> Contract:
         if role is not None and (
             not isinstance(role, str) or role not in ALLOWED_ROLES
         ):
-            raise BetterEnvError("BE002", f"invalid role on {res_id}", res_id)
+            raise DevcraftEnvError("BE002", f"invalid role on {res_id}", res_id)
 
         consumer_key = entry.get("consumer_key")
         if consumer_key is not None:
             if not isinstance(consumer_key, str) or not DOTENV_KEY_RE.match(
                 consumer_key
             ):
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002", f"invalid consumer_key on {res_id}", res_id
                 )
             if consumer_key in seen_consumer_keys:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"duplicate consumer_key on {res_id}",
                     res_id,
@@ -349,7 +383,7 @@ def load_contract(contract_path: Path) -> Contract:
 
         description = entry.get("description")
         if description is not None and not isinstance(description, str):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"description must be string on {res_id}", res_id
             )
 
@@ -357,7 +391,7 @@ def load_contract(contract_path: Path) -> Contract:
         markers: tuple[str, ...] = ()
         if markers_raw is not None:
             if res_type != "directory":
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"markers only allowed on directory resource {res_id}",
                     res_id,
@@ -365,7 +399,7 @@ def load_contract(contract_path: Path) -> Contract:
             if not isinstance(markers_raw, list) or not all(
                 isinstance(m, str) for m in markers_raw
             ):
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002", f"markers must be string list on {res_id}", res_id
                 )
             markers = tuple(
@@ -375,13 +409,13 @@ def load_contract(contract_path: Path) -> Contract:
         sha256 = entry.get("sha256")
         if sha256 is not None:
             if res_type != "file":
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"sha256 only allowed on file resource {res_id}",
                     res_id,
                 )
             if not isinstance(sha256, str) or not SHA256_RE.match(sha256):
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"sha256 must be 64 lowercase hex chars on {res_id}",
                     res_id,
@@ -389,22 +423,22 @@ def load_contract(contract_path: Path) -> Contract:
 
         verify_hash = entry.get("verify_hash", False)
         if not isinstance(verify_hash, bool):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"verify_hash must be boolean on {res_id}", res_id
             )
         if verify_hash and sha256 is None:
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"verify_hash requires sha256 on {res_id}", res_id
             )
 
         upstream = entry.get("upstream")
         if upstream is not None:
             if not isinstance(upstream, str) or not upstream:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002", f"upstream must be string on {res_id}", res_id
                 )
             if URL_CRED_RE.match(upstream):
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"upstream must not embed URL credentials on {res_id}",
                     res_id,
@@ -412,7 +446,7 @@ def load_contract(contract_path: Path) -> Contract:
 
         revision = entry.get("revision")
         if revision is not None and (not isinstance(revision, str) or not revision):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"revision must be string on {res_id}", res_id
             )
 
@@ -420,13 +454,13 @@ def load_contract(contract_path: Path) -> Contract:
         symlink_path: str | None = None
         if symlink_raw is not None:
             if res_type not in ("file", "directory"):
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE022",
                     f"symlink_path only allowed on file/directory resource {res_id}",
                     res_id,
                 )
             if sensitive:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE022",
                     f"symlink_path forbidden on sensitive resource {res_id}",
                     res_id,
@@ -435,13 +469,13 @@ def load_contract(contract_path: Path) -> Contract:
                 symlink_path = _validate_relative_subpath(
                     symlink_raw, "symlink_path", res_id
                 )
-            except BetterEnvError as exc:
-                raise BetterEnvError("BE022", exc.message, res_id) from exc
+            except DevcraftEnvError as exc:
+                raise DevcraftEnvError("BE022", exc.message, res_id) from exc
             for forbidden in FORBIDDEN_SYMLINK_PREFIXES:
                 if symlink_path == forbidden or symlink_path.startswith(
                     f"{forbidden}/"
                 ):
-                    raise BetterEnvError(
+                    raise DevcraftEnvError(
                         "BE022",
                         f"symlink_path must not target {forbidden} on {res_id}",
                         res_id,
@@ -468,6 +502,7 @@ def load_contract(contract_path: Path) -> Contract:
         resources=resources,
         consumer=consumer,
         source_path=contract_path,
+        has_env_section=True,
     )
 
 
@@ -479,7 +514,7 @@ def resolve_profile_path(
     env: Mapping[str, str] | None = None,
 ) -> Path:
     if profile_name is not None and profile_file is not None:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002",
             "cannot specify both explicit profile name and explicit profile file",
         )
@@ -491,25 +526,27 @@ def resolve_profile_path(
         return profile_file
     if profile_name is not None:
         if not PROFILE_NAME_RE.match(profile_name) or profile_name in (".", ".."):
-            raise BetterEnvError("BE002", "invalid profile name")
-        return repo_root / ".better-env" / "profiles" / f"{profile_name}{ext}"
+            raise DevcraftEnvError("BE002", "invalid profile name")
+        return repo_root / ".devcraft" / "profiles" / f"{profile_name}{ext}"
 
     # Precedence 2: environment selectors.
     active_env = os.environ if env is None else env
-    env_profile_file = active_env.get("BETTER_ENV_PROFILE_FILE")
+    env_profile_file = active_env.get("DEVCRAFT_ENV_PROFILE_FILE")
     if env_profile_file:
         return Path(env_profile_file)
-    env_profile_name = active_env.get("BETTER_ENV_PROFILE")
+    env_profile_name = active_env.get("DEVCRAFT_ENV_PROFILE")
     if env_profile_name:
         if not PROFILE_NAME_RE.match(env_profile_name) or env_profile_name in (
             ".",
             "..",
         ):
-            raise BetterEnvError("BE002", "invalid profile name in BETTER_ENV_PROFILE")
-        return repo_root / ".better-env" / "profiles" / f"{env_profile_name}{ext}"
+            raise DevcraftEnvError(
+                "BE002", "invalid profile name in DEVCRAFT_ENV_PROFILE"
+            )
+        return repo_root / ".devcraft" / "profiles" / f"{env_profile_name}{ext}"
 
     # Precedence 3: default profile.
-    return repo_root / ".better-env" / "profiles" / f"default{ext}"
+    return repo_root / ".devcraft" / "profiles" / f"default{ext}"
 
 
 def load_profile(profile_path: Path) -> Profile:
@@ -517,36 +554,36 @@ def load_profile(profile_path: Path) -> Profile:
 
     version = data.get("schema_version")
     if type(version) is not int or version != SCHEMA_VERSION:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE001", f"unsupported profile schema_version in {profile_path.name}"
         )
 
     unknown_top = set(data) - ALLOWED_PROFILE_KEYS
     if unknown_top:
-        raise BetterEnvError("BE002", "unknown top-level key in local profile")
+        raise DevcraftEnvError("BE002", "unknown top-level key in local profile")
 
     base_dir = data.get("base_dir", "repo")
     if not isinstance(base_dir, str) or base_dir not in ALLOWED_BASE_DIRS:
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002", "invalid base_dir in local profile (expected repo or profile)"
         )
 
     bindings_raw = data.get("bindings")
     if not isinstance(bindings_raw, dict):
-        raise BetterEnvError("BE002", "profile bindings must be a table")
+        raise DevcraftEnvError("BE002", "profile bindings must be a table")
 
     bindings: dict[str, Binding] = {}
     for res_id, entry in bindings_raw.items():
         if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
-            raise BetterEnvError("BE002", "invalid resource id in local profile")
+            raise DevcraftEnvError("BE002", "invalid resource id in local profile")
         if not isinstance(entry, dict):
-            raise BetterEnvError("BE002", f"binding {res_id} must be a table", res_id)
+            raise DevcraftEnvError("BE002", f"binding {res_id} must be a table", res_id)
         strategy = entry.get("strategy")
         if not isinstance(strategy, str) or strategy not in STRATEGY_KEYS:
-            raise BetterEnvError("BE002", f"unsupported strategy on {res_id}", res_id)
+            raise DevcraftEnvError("BE002", f"unsupported strategy on {res_id}", res_id)
         expected_keys = STRATEGY_KEYS[strategy]
         if set(entry) != expected_keys:
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002",
                 f"binding {res_id} keys must match {sorted(expected_keys)}",
                 res_id,
@@ -554,18 +591,18 @@ def load_profile(profile_path: Path) -> Profile:
         for key in expected_keys:
             val = entry[key]
             if not isinstance(val, str) or not val:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002",
                     f"binding {res_id}.{key} must be a non-empty string",
                     res_id,
                 )
 
         if strategy == "ambient" and not DOTENV_KEY_RE.match(entry["var"]):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"invalid ambient var name on {res_id}", res_id
             )
         if strategy == "dotenv" and not DOTENV_KEY_RE.match(entry["key"]):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"invalid dotenv key name on {res_id}", res_id
             )
 
@@ -691,12 +728,12 @@ def _open_and_hash_regular_file(path: Path, compute_hash: bool) -> str | None:
     try:
         fd = os.open(path, flags)
     except OSError as exc:
-        raise BetterEnvError("BE017", "bound file is not readable") from exc
+        raise DevcraftEnvError("BE017", "bound file is not readable") from exc
 
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            raise BetterEnvError("BE017", "expected regular file at bound path")
+            raise DevcraftEnvError("BE017", "expected regular file at bound path")
         if not compute_hash:
             return None
         digest = hashlib.sha256()
@@ -706,10 +743,10 @@ def _open_and_hash_regular_file(path: Path, compute_hash: bool) -> str | None:
                 break
             digest.update(chunk)
         return digest.hexdigest()
-    except BetterEnvError:
+    except DevcraftEnvError:
         raise
     except OSError as exc:
-        raise BetterEnvError("BE017", "failed reading bound file") from exc
+        raise DevcraftEnvError("BE017", "failed reading bound file") from exc
     finally:
         os.close(fd)
 
@@ -801,13 +838,13 @@ def _ensure_private_dir_chain(target_dir: Path, anchor: Path | None = None) -> N
             continue
 
         if stat.S_ISLNK(st.st_mode):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", "refusing to traverse symlinked profile directory"
             )
         if not stat.S_ISDIR(st.st_mode):
-            raise BetterEnvError("BE002", "profile parent path is not a directory")
+            raise DevcraftEnvError("BE002", "profile parent path is not a directory")
         if os.name == "posix" and (stat.S_IMODE(st.st_mode) & stat.S_IWOTH):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", "profile directory must not be world-writable"
             )
         if os.name == "posix":
@@ -829,18 +866,18 @@ def write_profile_atomic(
         try:
             dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         except OSError as exc:
-            raise BetterEnvError("BE002", "unsafe profile directory") from exc
+            raise DevcraftEnvError("BE002", "unsafe profile directory") from exc
         try:
             st = os.fstat(dir_fd)
             if stat.S_IMODE(st.st_mode) & stat.S_IWOTH:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE002", "profile directory must not be world-writable"
                 )
         finally:
             os.close(dir_fd)
 
     if profile_path.is_symlink():
-        raise BetterEnvError("BE002", "refusing to overwrite symlinked profile path")
+        raise DevcraftEnvError("BE002", "refusing to overwrite symlinked profile path")
 
     fd, tmp_name = tempfile.mkstemp(prefix=".profile.", suffix=".tmp", dir=str(parent))
     tmp_path = Path(tmp_name)
@@ -852,7 +889,7 @@ def write_profile_atomic(
             fh.flush()
             os.fsync(fh.fileno())
         if profile_path.is_symlink():
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", "refusing to overwrite symlinked profile path"
             )
         os.replace(tmp_path, profile_path)
@@ -930,7 +967,7 @@ class Resolver:
             try:
                 need_hash = bool(spec.sha256 and (verify_hash or spec.verify_hash))
                 actual = _open_and_hash_regular_file(target, compute_hash=need_hash)
-            except BetterEnvError as exc:
+            except DevcraftEnvError as exc:
                 return Diagnostic(
                     res_id, strategy, exc.code, "error", exc.message
                 ), None
@@ -1052,7 +1089,7 @@ class Resolver:
     ) -> tuple[DoctorReport, dict[str, str | Path]]:
         diagnostics: list[Diagnostic] = []
         resolved: dict[str, str | Path] = {}
-        dotenv_cache: dict[Path, dict[str, str] | BetterEnvError] = {}
+        dotenv_cache: dict[Path, dict[str, str] | DevcraftEnvError] = {}
 
         profile: Profile | None = None
         if self.profile_path.exists():
@@ -1142,11 +1179,11 @@ class Resolver:
                 if dotenv_path not in dotenv_cache:
                     try:
                         dotenv_cache[dotenv_path] = parse_dotenv(dotenv_path)
-                    except BetterEnvError as exc:
+                    except DevcraftEnvError as exc:
                         dotenv_cache[dotenv_path] = exc
 
                 parsed = dotenv_cache[dotenv_path]
-                if isinstance(parsed, BetterEnvError):
+                if isinstance(parsed, DevcraftEnvError):
                     diagnostics.append(
                         Diagnostic(
                             res_id, "dotenv", parsed.code, "error", parsed.message
@@ -1181,7 +1218,12 @@ class Resolver:
             elif binding.strategy == "local-path":
                 assert binding.path is not None
                 diag, path_val = self._validate_local_path(
-                    res_id, strict_spec, "local-path", binding.path, base_root, verify_hash
+                    res_id,
+                    strict_spec,
+                    "local-path",
+                    binding.path,
+                    base_root,
+                    verify_hash,
                 )
                 diagnostics.append(diag)
                 if path_val is not None:
@@ -1234,21 +1276,22 @@ class Resolver:
         base_root: Path,
         diagnostics: list[Diagnostic],
     ) -> None:
-        # Check .better-env/ and the selected in-repo profile path.
-        if _git_ls_files(self.repo_root, ".better-env"):
+        # Check .devcraft/ and the selected in-repo profile path.
+        if _git_ls_files(self.repo_root, ".devcraft"):
             diagnostics.append(
                 Diagnostic(
                     "_git_hygiene",
                     "git",
                     "BE021",
                     "error",
-                    ".better-env/ contains tracked files in Git index",
+                    ".devcraft/ contains tracked files in Git index",
                 )
             )
         else:
+            ext = self.contract_path.suffix.lower()
             probe_rel = (
                 _literal_rel_to_repo(self.profile_path, self.repo_root)
-                or ".better-env/profiles/default.toml"
+                or f".devcraft/profiles/default{ext}"
             )
             if _git_ls_files(
                 self.repo_root, probe_rel
@@ -1334,7 +1377,7 @@ class Resolver:
         report, resolved = self._evaluate(verify_hash=verify_hash, check_git=check_git)
         if not report.ok:
             first = next(d for d in report.diagnostics if d.severity == "error")
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 first.status,
                 f"{first.resource_id}: {first.detail}",
                 first.resource_id,
@@ -1350,7 +1393,7 @@ class Resolver:
         rather than silently collapsing a broken binding into None.
         """
         if resource_id not in self.contract.resources:
-            raise BetterEnvError("BE002", "unknown resource id", resource_id)
+            raise DevcraftEnvError("BE002", "unknown resource id", resource_id)
         spec = self.contract.resources[resource_id]
 
         profile: Profile | None = None
@@ -1360,7 +1403,7 @@ class Resolver:
         binding = profile.bindings.get(resource_id) if profile is not None else None
         if binding is None:
             if spec.required:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE010", f"{resource_id}: missing local binding", resource_id
                 )
             return None
@@ -1370,7 +1413,7 @@ class Resolver:
             base_root = profile.source_path.parent
 
         if binding.strategy == "local-path" and spec.resource_type == "string":
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002",
                 f"{resource_id}: strategy local-path requires file or directory resource",
                 resource_id,
@@ -1382,7 +1425,7 @@ class Resolver:
             assert binding.var is not None
             val = self.env.get(binding.var)
             if val is None or len(val) == 0:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE011",
                     f"{resource_id}: ambient variable {binding.var} unset or empty",
                     resource_id,
@@ -1393,7 +1436,7 @@ class Resolver:
                 resource_id, strict_spec, "ambient", val, base_root, verify_hash
             )
             if diag.severity == "error" or path_val is None:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     diag.status, f"{resource_id}: {diag.detail}", resource_id
                 )
             return path_val
@@ -1402,7 +1445,7 @@ class Resolver:
             assert binding.file is not None and binding.key is not None
             dotenv_path = _resolve_relative_path(binding.file, base_root)
             if not dotenv_path.exists():
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE012",
                     f"{resource_id}: dotenv file missing: {dotenv_path.name}",
                     resource_id,
@@ -1410,7 +1453,7 @@ class Resolver:
             parsed = parse_dotenv(dotenv_path)
             val = parsed.get(binding.key)
             if val is None or len(val) == 0:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     "BE014",
                     f"{resource_id}: dotenv key {binding.key} missing or empty",
                     resource_id,
@@ -1421,7 +1464,7 @@ class Resolver:
                 resource_id, strict_spec, "dotenv", val, base_root, verify_hash
             )
             if diag.severity == "error" or path_val is None:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     diag.status, f"{resource_id}: {diag.detail}", resource_id
                 )
             return path_val
@@ -1437,21 +1480,21 @@ class Resolver:
                 verify_hash,
             )
             if diag.severity == "error" or path_val is None:
-                raise BetterEnvError(
+                raise DevcraftEnvError(
                     diag.status, f"{resource_id}: {diag.detail}", resource_id
                 )
             return path_val
 
-        raise BetterEnvError(
+        raise DevcraftEnvError(
             "BE002", f"{resource_id}: unsupported strategy {binding.strategy}", resource_id
         )
 
     def get_string(self, resource_id: str) -> str | None:
         if resource_id not in self.contract.resources:
-            raise BetterEnvError("BE002", "unknown resource id", resource_id)
+            raise DevcraftEnvError("BE002", "unknown resource id", resource_id)
         spec = self.contract.resources[resource_id]
         if spec.resource_type != "string":
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"resource {resource_id} is not a string", resource_id
             )
         val = self.resolve(resource_id)
@@ -1459,10 +1502,10 @@ class Resolver:
 
     def get_path(self, resource_id: str, *, verify_hash: bool = False) -> Path | None:
         if resource_id not in self.contract.resources:
-            raise BetterEnvError("BE002", "unknown resource id", resource_id)
+            raise DevcraftEnvError("BE002", "unknown resource id", resource_id)
         spec = self.contract.resources[resource_id]
         if spec.resource_type not in ("file", "directory"):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002", f"resource {resource_id} is not a path", resource_id
             )
         val = self.resolve(resource_id, verify_hash=verify_hash)
@@ -1473,10 +1516,13 @@ def _cmd_validate_contract(args: argparse.Namespace) -> int:
     repo_root = Path(args.repo_root).resolve()
     try:
         contract_path = find_contract_path(repo_root)
-        contract = load_contract(contract_path)
-    except BetterEnvError as exc:
+        contract = load_contract(contract_path, allow_missing_env=True)
+    except DevcraftEnvError as exc:
         print(f"{exc.code} {exc.message}", file=sys.stderr)
         return 1
+    if not contract.has_env_section:
+        print(f"OK {contract_path.name} (no [env] section; skipped)")
+        return 0
     print(f"OK {contract_path.name} ({len(contract.resources)} resources)")
     return 0
 
@@ -1493,7 +1539,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         report = resolver.doctor(
             verify_hash=args.verify_hash, check_git=not args.no_git
         )
-    except BetterEnvError as exc:
+    except DevcraftEnvError as exc:
         if args.json:
             print(
                 json.dumps(
@@ -1536,22 +1582,22 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
             profile_file=profile_file,
         )
         if args.resource_id not in resolver.contract.resources:
-            raise BetterEnvError("BE002", "unknown resource id", args.resource_id)
+            raise DevcraftEnvError("BE002", "unknown resource id", args.resource_id)
         spec = resolver.contract.resources[args.resource_id]
         if spec.sensitive or spec.resource_type not in ("file", "directory"):
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE002",
                 f"refusing to print sensitive or non-path resource '{args.resource_id}'",
                 args.resource_id,
             )
         val = resolver.resolve(args.resource_id, verify_hash=args.verify_hash)
         if val is None:
-            raise BetterEnvError(
+            raise DevcraftEnvError(
                 "BE010",
                 f"{args.resource_id}: missing local binding",
                 args.resource_id,
             )
-    except BetterEnvError as exc:
+    except DevcraftEnvError as exc:
         print(f"{exc.code} {exc.message}", file=sys.stderr)
         return 1
     print(str(val))
@@ -1560,18 +1606,18 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="better-env",
+        prog="devcraft-env",
         description="Deterministic local-resource contract validator and doctor.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_val = sub.add_parser(
         "validate-contract",
-        help="Validate env-contract.toml statically (CI-safe)",
+        help="Validate .config/devcraft.toml [env] statically (CI-safe)",
     )
     p_val.add_argument(
         "--repo-root",
-        default=os.environ.get("BETTER_ENV_REPO_ROOT", "."),
+        default=os.environ.get("DEVCRAFT_REPO_ROOT", "."),
         help="Repository root directory",
     )
     p_val.add_argument(
@@ -1582,17 +1628,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_val.set_defaults(func=_cmd_validate_contract)
 
     p_doc = sub.add_parser(
-        "doctor", help="Verify active local profile against env-contract.toml"
+        "doctor", help="Verify active local profile against .config/devcraft.toml [env]"
     )
     p_doc.add_argument(
         "--repo-root",
-        default=os.environ.get("BETTER_ENV_REPO_ROOT", "."),
+        default=os.environ.get("DEVCRAFT_REPO_ROOT", "."),
         help="Repository root directory",
     )
     p_doc.add_argument(
         "--profile",
         default=None,
-        help="Named local profile (overrides BETTER_ENV_PROFILE)",
+        help="Named local profile (overrides DEVCRAFT_ENV_PROFILE)",
     )
     p_doc.add_argument(
         "--profile-file", default=None, help="Explicit path to local profile file"
@@ -1612,16 +1658,16 @@ def build_parser() -> argparse.ArgumentParser:
         "resolve",
         help="Resolve and print a single non-sensitive file or directory resource path",
     )
-    p_res.add_argument("resource_id", help="Declared resource ID from env-contract")
+    p_res.add_argument("resource_id", help="Declared resource ID from [env.resources]")
     p_res.add_argument(
         "--repo-root",
-        default=os.environ.get("BETTER_ENV_REPO_ROOT", "."),
+        default=os.environ.get("DEVCRAFT_REPO_ROOT", "."),
         help="Repository root directory",
     )
     p_res.add_argument(
         "--profile",
         default=None,
-        help="Named local profile (overrides BETTER_ENV_PROFILE)",
+        help="Named local profile (overrides DEVCRAFT_ENV_PROFILE)",
     )
     p_res.add_argument(
         "--profile-file", default=None, help="Explicit path to local profile file"

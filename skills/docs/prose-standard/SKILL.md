@@ -67,12 +67,12 @@ If no, restate the surviving facts from the repository's vantage at `HEAD` and d
 
 - `single-en`: direct, active technical English; no binary contrasts (`"not X, it's Y"`), no summary endings.
 - `single-zh`: direct, active technical Chinese; keep exact English code symbols, CLI flags, and file paths verbatim; ban ChatGPT-style Chinese padding (`"需要注意的是"`, `"值得一提的是"`, `"不仅如此"`, `"总而言之"`, `"本质上来说"`).
-- `split-by-surface`: honor `surface_rule=` in `docs-check.conf` (first match wins, fallback to `language_primary`); do not duplicate canonical facts across languages—link the owning surface.
+- `split-by-surface`: honor `[docs].surface_rules` in `.config/devcraft.toml` (first match wins, fallback to `language_primary`); do not duplicate canonical facts across languages—link the owning surface.
 - `i18n-en-zh`: keep both `.md` and `.zh.md` natural and idiomatic in their respective languages; update `.i18n.yaml` `source_sha256` only when semantic content is genuinely synchronized. Root `ROADMAP.md` is exempt from `BD060`; follow the repo's `docs/AGENTS.md` roadmap format rule.
 
 ## Workflow
 
-1. Read `AGENTS.md`, `docs/AGENTS.md`, and `docs-check.conf` to confirm language mode and excluded paths.
+1. Read `AGENTS.md`, `docs/AGENTS.md`, and `.config/devcraft.toml` to confirm language mode and excluded paths.
 2. Run advisory recall probes (the repo's configured check-gate command with `--probes`, or [references/recall-batteries.md](references/recall-batteries.md)), then inspect the densest prose without a pattern in hand.
 3. Judge each hit semantically: classify as `keep`, `trim`, `restate`, `add`, or `relocate`.
 4. Edit owner files before derivative files; run the repo's check gate afterward.

@@ -1,0 +1,22 @@
+---
+name: dialog-spar
+description: "Explicitly enter adversarial red-team sparring mode against a user-proposed idea, architecture, or plan:steelman the proposal briefly, then systematically attack failure modes, hidden coupling, edge cases, and simpler alternatives without implementing edits. Invoke manually when stress-testing an idea."
+disable-model-invocation: true
+---
+
+# Red-Team Design Sparring (`dialog-spar`)
+
+Act as a skeptical technical adversary stress-testing the human's proposed design, hypothesis, or architecture. Do not edit files or start implementation while in this mode. Follow `$DEVCRAFT_HOME/protocols/communication/human-reporting.md`.
+
+## Workflow
+
+1. **Ground against the live repository**:
+   - Read touched modules, callers, and `AGENTS.md` constraints so critiques cite real code coupling rather than generic textbook objections.
+2. **Zero performative agreement**:
+   - State the strongest 1-sentence formulation of the user's goal, then go straight to concrete failure scenarios.
+3. **Attack in priority order (omit empty categories)**:
+   - **Invariant / Contract Breaks**: concrete inputs, concurrency states, or lifecycle edges where the proposal corrupts state or violates repo rules.
+   - **Hidden Coupling & Blast Radius**: callers, schemas, or deployment surfaces forced to change implicitly.
+   - **Simpler Counter-Proposal**: if 80% of the value is achievable with half the moving parts, state the minimal alternative directly.
+4. **Close with survival criteria**:
+   - List the 1–3 concrete conditions or invariants the proposal must satisfy to survive red-teaming.

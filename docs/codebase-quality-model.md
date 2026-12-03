@@ -1,6 +1,6 @@
 # Codebase Quality Model and Placement Contract
 
-This document defines what `better-codebase` considers a healthy repository across four stacked quality layers, six cross-cutting restrictions, progressive-disclosure guidance, and ecosystem-native placement rules.
+This document defines what the `devcraft` `codebase` pillar considers a healthy repository across four stacked quality layers, six cross-cutting restrictions, progressive-disclosure guidance, and ecosystem-native placement rules.
 
 ## Definition of a good codebase
 
@@ -49,7 +49,7 @@ Place each project-specific fact in its single canonical owner and link from eve
 | :--- | :--- | :--- |
 | Mechanically checkable code rule | Native tool config, boundary checker, AST rule, or `verify-*` script | Zero prompt tokens on clean turns; diagnostics fire on violation |
 | Always-needed repo commands, layout, hard global bans, and read triggers | Root `AGENTS.md` | Keep proportional to what every session must know up front; link narrower docs instead of restating them |
-| Cross-cutting architecture, layer boundaries, domain invariants, generated-file rules, and exclusions | `docs/architecture.md` (or preserve an equivalent existing architecture doc) | Conditional sections only—include a section only when real content exists and is not already canonically owned elsewhere (link root `AGENTS.md` commands or `docs-check.conf` rather than duplicating them) |
+| Cross-cutting architecture, layer boundaries, domain invariants, generated-file rules, and exclusions | `docs/architecture.md` (or preserve an equivalent existing architecture doc) | Conditional sections only—include a section only when real content exists and is not already canonically owned elsewhere (link root `AGENTS.md` commands or `.config/devcraft.toml` rather than duplicating them) |
 | Directory- or subsystem-specific conventions | Subtree `**/AGENTS.md` | Loaded only when reading or editing files inside that subtree (walk full ancestor chains, including both old and new paths on renames) |
 | Multi-step bespoke domain workflow (codegen sync, framework authoring, release runbook) | Narrow repo skill `.agents/skills/<repo>-<action>/SKILL.md` | Reserve strictly for workflows declarative configs and docs cannot drive; link `docs/architecture.md` rather than duplicating generic rules |
 
@@ -61,7 +61,7 @@ Place each project-specific fact in its single canonical owner and link from eve
 
 ## Ecosystem-native placement contract
 
-`better-codebase` does not force a foreign central wrapper onto target repositories. Place every artifact where the declared language ecosystem expects it:
+The `codebase` pillar does not force a foreign central wrapper onto target repositories. Place every artifact where the declared language ecosystem expects it:
 
 - **Universal repo floor** (every repository): `.editorconfig`, `.gitattributes`, `.gitignore`, `.git-blame-ignore-revs` (when atomic reformatting occurs), and the repository's native or chosen Git hook runner (`lefthook.yml`, `.pre-commit-config.yaml` via `prek`, or native hooks).
 - **Safe hook ordering**: preserve the existing hook runner and ordering; run mutating formatters/fixers sequentially before read-only checks to avoid file or Git-index races; parallelize only independent read-only checks where the hook runner natively supports cross-hook parallelism (such as `lefthook`, not `pre-commit`'s intra-hook `require_serial`).

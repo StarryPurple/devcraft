@@ -9,20 +9,20 @@ Keep active documentation current, lean, and verified without deleting load-bear
 
 ## Scope and guardrails
 
-- Read `AGENTS.md`, `docs/AGENTS.md`, and `docs-check.conf` first.
-- Never edit `vendor/`, `node_modules/`, `.agents/notes/archived/`, already-concluded `.agents/records/<study-id>/`, or `submodule_shared=` / `submodule_external=` paths.
-- For `submodule_owned=` paths, garden, validate, commit, and verify push reachability inside the child repo first before updating parent gitlink pins.
+- Read `AGENTS.md`, `docs/AGENTS.md`, and `.config/devcraft.toml` first.
+- Never edit `vendor/`, `node_modules/`, `.agents/notes/archived/`, already-concluded `.agents/records/<study-id>/`, or `submodule_shared` / `submodule_external` paths.
+- For `submodule_owned` paths, garden, validate, commit, and verify push reachability inside the child repo first before updating parent gitlink pins.
 - Never archive toward a quota or by file age; judge every note semantically by future decision value.
 - Preserve any durable skill/script doc interfaces linked from `docs/AGENTS.md` (or an applicable `<subtree>/AGENTS.md`) across prose edits, note moves, consolidations, and deletions; report interface conflicts for the user or owner to resolve instead of auto-invoking companion skills or editing unapproved skill files.
 
 ## Maintenance passes
 
-Run only the passes applicable to the features enabled in `docs-check.conf`:
+Run only the passes applicable to the features enabled in `.config/devcraft.toml` (`[docs]`):
 
 ### 1. Deterministic gate & kit-version check
-1. Run the repo's configured check-gate command with `--probes` (adding `--list-budgets` when `feature_budgets=true`, e.g., `./scripts/check-docs.sh --probes --list-budgets`).
+1. Run the repo's configured check-gate command with `--probes` (adding `--list-budgets` when `features.budgets = true`, e.g., `./gates/check-docs.sh --probes --list-budgets`).
 2. Fix any hard failures (`BD001`–`BD070`), including any accidentally tracked `.agents/scratch/` files (`BD001`).
-3. Compare `kit_version` in `docs-check.conf` against `<gate-command> --version` (and the local `better-docs` kit checkout if present); report drift if a newer kit version is available.
+3. Compare `[docs].kit_version` in `.config/devcraft.toml` against `<gate-command> --version` (and `$DEVCRAFT_HOME` if present); report drift if a newer kit version is available.
 
 ### 2. Budget and drift audit
 - For any standing doc approaching or exceeding its `budget=` ceiling (`BD010`), follow the strict order:
