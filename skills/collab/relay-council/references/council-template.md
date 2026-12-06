@@ -22,7 +22,7 @@ Counter-Bias:
 <RUNNER_COUNTER_BIAS_FROM_WORKER_TOML_OR_NONE>
 
 Output Schema:
-STATUS: OK | BLOCKED
+STATUS: OK | PARTIAL | BLOCKED
 COMMANDS_RUN: <cmd -> exit_code | NONE>
 DIAGNOSIS_OR_OPTIONS:
 - <claim or option>: backed by <path:line / command evidence>

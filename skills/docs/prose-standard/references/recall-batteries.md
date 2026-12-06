@@ -59,6 +59,6 @@ rg -n --hidden '设计稿|评审|旧版|上一?轮|遗留|临时|待定' --glob 
 - **Process docs about PRs**: PR templates or git-workflow guides legitimately mention `"PR"`.
 - **Protocol versions**: `/v1/completions`, `TLSv1.3` are identifiers, not draft stamps.
 - **External standard sections**: `RFC 9110 §10.1.5` resolves outside the repo by design.
-- **Explicit `## Alternatives considered` slots**: `"rejected"` inside a note's alternatives slot is sanctioned genre structure, not review choreography.
+- **Explicit `## Alternatives considered` and `## Problem` slots in `.agents/notes/`**: `"rejected"` inside an alternatives slot or concise prior-state motivation (`此前`, `previously`) inside an Agent Note's `## Problem` slot is sanctioned genre structure, not current-state change narration.
 - **Empirical records**: dated run comparisons inside `.agents/records/<study-id>/` are sanctioned temporal evidence when `feature_empirical_records=true`.
 - **Versioned release phrasing in ZH**: `本版本` in an upgrade guide refers to a real release; bare indexical `本版` in current-state docs is leakage.

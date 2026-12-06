@@ -26,7 +26,7 @@ Counter-Bias (advisory; subordinate to Policy Ref and real boundary validation):
 <RUNNER_COUNTER_BIAS_FROM_WORKER_TOML_OR_NONE>
 
 Output Schema:
-STATUS: OK | BLOCKED
+STATUS: OK | PARTIAL | BLOCKED
 COMMANDS_RUN: <cmd -> exit_code | NONE>
 FINDINGS:
 - [Critical|Major|Minor] <path:line> — <violated rule/invariant>: <concrete failure scenario> -> <1-line fix>

@@ -26,7 +26,7 @@ Counter-Bias:
 <RUNNER_COUNTER_BIAS_FROM_WORKER_TOML_OR_NONE>
 
 Output Schema:
-STATUS: OK | BLOCKED
+STATUS: OK | PARTIAL | BLOCKED
 COMMANDS_RUN: <cmd -> exit_code | NONE>
 CHANGED_FILES: <list | NONE>
 DIFF_STAT: <git diff "$BASE_SHA" --stat output + untracked files | NONE>
