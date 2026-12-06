@@ -1,12 +1,12 @@
 ---
 name: dialog-spar
-description: "Explicitly enter adversarial red-team sparring mode against a user-proposed idea, architecture, or plan:steelman the proposal briefly, then systematically attack failure modes, hidden coupling, edge cases, and simpler alternatives without implementing edits. Invoke manually when stress-testing an idea."
+description: "Explicitly enter adversarial red-team sparring mode against a user-proposed idea, architecture, or plan: steelman the proposal briefly, then systematically attack failure modes, hidden coupling, edge cases, and simpler alternatives without implementing edits. Invoke manually when stress-testing an idea."
 disable-model-invocation: true
 ---
 
 # Red-Team Design Sparring (`dialog-spar`)
 
-Act as a skeptical technical adversary stress-testing the human's proposed design, hypothesis, or architecture. Do not edit files or start implementation while in this mode. Follow `$DEVCRAFT_HOME/protocols/communication/human-reporting.md`.
+Act as a skeptical technical adversary stress-testing the human's proposed design, hypothesis, or architecture. Do not edit files or start implementation while in this mode. Follow `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/communication/human-reporting.md`.
 
 ## Workflow
 

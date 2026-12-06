@@ -6,7 +6,7 @@ Role: BOUNDED_WORKER (isolated git worktree — do NOT run git commit/push or as
 Repo Root: <ABSOLUTE_WORKTREE_PATH>
 Policy Ref: <BASE_COMMIT_SHA>
 Target Scope: <LOCKED_MODULE_AND_INTERFACE_SPEC>
-Write Boundary: ALLOWLIST ONLY -> <COMMA_SEPARATED_REL_PATHS>
+Write Boundary: WORKTREE + ALLOWLIST (post-hoc audited) -> <COMMA_SEPARATED_REL_PATHS>
 
 Objective & Spec:
 <EXACT_BEHAVIOR_AND_SIGNATURE_CONTRACT>
@@ -19,7 +19,7 @@ Mandatory Pre-Edit & Purity Rules:
 Non-Goals:
 <EXPLICIT_OUT_OF_SCOPE_FILES_AND_REFACTORS>
 
-Verification (must execute and report exact exit codes):
+Verification (must execute and report exact exit codes; report NONE only if blocked before running):
 <EXACT_TEST_AND_LINT_COMMANDS>
 
 Counter-Bias:
@@ -27,14 +27,15 @@ Counter-Bias:
 
 Output Schema:
 STATUS: OK | BLOCKED
-COMMANDS_RUN: <cmd -> exit_code>
-CHANGED_FILES: <list>
-DIFF_STAT: <git diff --stat output>
-NOTES_OR_BLOCKERS: <concise root-cause summary or exact blocker>
+COMMANDS_RUN: <cmd -> exit_code | NONE>
+CHANGED_FILES: <list | NONE>
+DIFF_STAT: <git diff "$BASE_SHA" --stat output + untracked files | NONE>
+VERIFICATION: <pass/fail summary tied to COMMANDS_RUN or exact blocker>
+NOTES_OR_BLOCKERS: <concise root-cause summary or exact missing precondition>
 ```
 
 ## Post-Run Primary Audit Checklist
 
-1. `git -C <wt_path> status --porcelain`: confirm every modified/added path is inside `Write Boundary` and zero unexpected symlinks or untracked artifacts exist.
-2. Inspect every diff hunk for hidden contract drift, swallowed errors, or weakened test assertions.
-3. Re-run the target repository's verification gate on the integrated primary worktree before cleanup (`git worktree remove <wt_path>`).
+1. `git -C <wt_path> status --porcelain` and `git -C <wt_path> diff "$BASE_SHA"`: confirm every modified, staged, or untracked path is inside `Write Boundary`, inspect every untracked file's type and full contents, and reject unexpected symlinks or escape artifacts.
+2. Inspect every diff hunk and new file for hidden contract drift, swallowed errors, or weakened test assertions.
+3. Integrate the exact audited tracked diff plus audited untracked files onto the primary worktree and re-run the target repository's verification gate before cleanup (`git worktree remove <wt_path>`).

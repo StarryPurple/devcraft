@@ -20,7 +20,7 @@ Run a fast read-only check (`command -v s2 hf gh`) and check whether `[ -n "${S2
 
 | Capability | Preferred Native CLI (when available) | Keyless Built-in Fallback (`lit_query.py`) |
 | :--- | :--- | :--- |
-| **Citation graph & snowballing** | `s2 search "<q>" --year 2024-2026 --limit 15 --json` / `s2 citations ARXIV:<id> --limit 20 --json` / `s2 refs ARXIV:<id> --limit 20 --json` (`huggingface/s2-cli`, requires `S2_API_KEY`) | `python3 <lit_query.py> arxiv --query "<q>" --max-results 10 --sort-by submittedDate` |
+| **Citation graph & snowballing** | `s2 search "<q>" --year 2024-2026 --limit 15 --json` / `s2 citations ARXIV:<id> --limit 20 --json` / `s2 refs ARXIV:<id> --limit 20 --json` (`huggingface/s2-cli`, requires `S2_API_KEY`) | **Discovery-only fallback** (keyword/date search, no citation graph): `python3 <lit_query.py> arxiv --query "<q>" --max-results 10 --sort-by submittedDate`; mark forward/backward citation traversal `[Citation-Graph Unverified]` when `s2` is unavailable |
 | **Community momentum & ML preprints** | `hf papers search "<q>" --limit 15 --format json` (`huggingface_hub` CLI) | `python3 <lit_query.py> hf-papers --query "<q>" --limit 15` or `--daily` |
 | **Code implementation reality check** | `gh search repos "<paper-or-repo>" --limit 5 --json fullName,url,stargazersCount,updatedAt` | Inspect `github_repo` / `github_stars` returned by `hf-papers` + read repo `README.md` |
 | **Citation anti-hallucination check** | `python3 <lit_query.py> verify <arXiv:ID or DOI>...` | Always available (arXiv + CrossRef + OpenAlex singleton lookup; exits `1` on missing IDs) |
@@ -29,7 +29,7 @@ If deep citation snowballing is requested frequently and `s2` is absent, disclos
 
 ## Step 2 — Four-Stage Research Workflow (`PaperQA2` / `Asta` Pattern)
 
-1. **Redirect & Bound Context**: Always write search outputs to a temporary scratch file (`--out /tmp/lit_results.json` or `.agents/scratch/`) with `--limit` / `--max-results` between `10` and `25`. Never dump raw multi-paper JSON blobs directly into chat context.
+1. **Redirect & Bound Context**: Always write search outputs to a unique per-invocation scratch file (e.g., `OUT="$(mktemp /tmp/lit_results.XXXXXX.json)"` or `.agents/scratch/lit_<slug>_<pid>.json`—never a shared fixed path) with `--limit` / `--max-results` between `10` and `25`. Never dump raw multi-paper JSON blobs directly into chat context.
 2. **Bidirectional Snowballing** *(for literature reviews or baseline checks)*: Pick 1–2 anchor papers and inspect both forward citations ("who improved or refuted this recently?") and backward references ("which baseline invariants does it depend on?").
 3. **Code Reality Check**: Never label a paper `[Code]` solely because a GitHub URL appears in its abstract. Verify whether the repository contains real model/training code versus an empty placeholder (`Coming soon`).
 4. **Verify & Tag Evidence Depth**:

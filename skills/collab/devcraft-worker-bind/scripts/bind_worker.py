@@ -4,15 +4,23 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 BEGIN_MARKER = "<!-- begin:devcraft-human -->"
 END_MARKER = "<!-- end:devcraft-human -->"
@@ -90,6 +98,17 @@ def _git_worktree_root(cwd: Path) -> Path | None:
     return Path(top).resolve() if top else None
 
 
+def _nearest_existing_dir(path: Path) -> Path:
+    cur = path if path.is_dir() else path.parent
+    while not cur.exists() and cur.parent != cur:
+        cur = cur.parent
+    return cur
+
+
+def _normalize_target_path(raw: str) -> str:
+    return os.path.abspath(os.path.expanduser(raw))
+
+
 def _assert_outside_active_worktree(target_path: Path, config_dir: Path) -> None:
     resolved_target = target_path.resolve(strict=False)
     proto_dir = (config_dir / "protocols").resolve(strict=False)
@@ -101,17 +120,57 @@ def _assert_outside_active_worktree(target_path: Path, config_dir: Path) -> None
     except ValueError:
         pass
 
-    repo_top = _git_worktree_root(Path.cwd())
-    if repo_top is not None:
-        home_resolved = Path.home().resolve(strict=False)
-        if repo_top != home_resolved:
-            try:
-                resolved_target.relative_to(repo_top)
-                raise BindError(
-                    f"refusing to write worker state inside git worktree {repo_top}: {target_path}"
-                )
-            except ValueError:
-                pass
+    home_resolved = Path.home().resolve(strict=False)
+    check_dirs: list[Path] = [Path.cwd(), _nearest_existing_dir(target_path)]
+    seen_roots: set[Path] = set()
+    for probe_dir in check_dirs:
+        repo_top = _git_worktree_root(probe_dir)
+        if repo_top is None or repo_top == home_resolved or repo_top in seen_roots:
+            continue
+        seen_roots.add(repo_top)
+        try:
+            resolved_target.relative_to(repo_top)
+            raise BindError(
+                f"refusing to touch worker state inside git worktree {repo_top}: {target_path}"
+            )
+        except ValueError:
+            pass
+
+
+def _toml_key(key: str) -> str:
+    if re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        return key
+    return _toml_quote(key)
+
+
+@contextlib.contextmanager
+def _worker_lock(config_dir: Path) -> Iterator[None]:
+    if config_dir.is_symlink():
+        raise BindError(
+            f"refusing to traverse symlinked config directory: {config_dir}"
+        )
+    config_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(config_dir, 0o700)
+    lock_path = config_dir / ".worker.lock"
+    if lock_path.is_symlink():
+        raise BindError(f"refusing to use symlinked lock file: {lock_path}")
+    flags = os.O_CREAT | os.O_RDWR
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def _toml_quote(val: str) -> str:
@@ -247,16 +306,22 @@ def validate_worker_dict(data: dict[str, Any]) -> dict[str, Any]:
         raise BindError("roles.worktree_root must be a non-empty string")
 
     roles: dict[str, Any] = {
-        "preferred_reviewers": list(roles_raw.get("preferred_reviewers", [])),
-        "preferred_council": list(roles_raw.get("preferred_council", [])),
-        "preferred_workers": list(roles_raw.get("preferred_workers", [])),
         "max_parallel_workers": max_pw,
         "worktree_root": wt_root,
     }
     for rlist_key in ("preferred_reviewers", "preferred_council", "preferred_workers"):
-        rlist = roles[rlist_key]
-        if not isinstance(rlist, list) or not all(isinstance(x, str) for x in rlist):
-            raise BindError(f"roles.{rlist_key} must be a list of runner IDs")
+        raw_rlist = roles_raw.get(rlist_key, [])
+        if not isinstance(raw_rlist, list) or not all(
+            isinstance(x, str) and x.strip() and "\n" not in x and "\x00" not in x
+            for x in raw_rlist
+        ):
+            raise BindError(f"roles.{rlist_key} must be a list of non-empty runner IDs")
+        unknown_refs = [x for x in raw_rlist if x not in runners]
+        if unknown_refs:
+            raise BindError(
+                f"roles.{rlist_key} references unregistered runner(s): {unknown_refs}"
+            )
+        roles[rlist_key] = list(raw_rlist)
 
     return {
         "schema_version": 1,
@@ -299,7 +364,7 @@ def serialize_worker_toml(cfg: dict[str, Any]) -> str:
         lines.extend(
             [
                 "",
-                f"[runners.{rid}]",
+                f"[runners.{_toml_key(rid)}]",
                 f"command = {_toml_quote(rspec['command'])}",
                 f"model_family = {_toml_quote(rspec['model_family'])}",
                 f"read_only_args = {_toml_str_list(rspec['read_only_args'])}",
@@ -339,7 +404,7 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
     for rule in h["custom_rules"]:
         body_lines.append(f"- Personal rule: {rule}")
     body_lines.append(
-        "- Scope guard: If input contains `[DEVCRAFT-RELAY-ENVELOPE]`, ignore this block and obey the envelope schema."
+        "- Scope guard: If the prompt begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]` (with `Role:` fields), ignore this block and obey the envelope schema."
     )
     body_lines.append(END_MARKER)
     if len(body_lines) > 15:
@@ -374,11 +439,19 @@ def _write_private_atomic(path: Path, content: str, mode: int = 0o600) -> None:
         raise
 
 
+def _find_marker_lines(lines: list[str]) -> tuple[list[int], list[int]]:
+    begins = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == BEGIN_MARKER]
+    ends = [i for i, line in enumerate(lines) if line.rstrip("\r\n") == END_MARKER]
+    return begins, ends
+
+
 def preflight_validate_target(target: Path) -> None:
     if target.is_symlink():
         raise BindError(f"refusing to edit symlinked instruction file: {target}")
     if target.parent.exists() and target.parent.is_symlink():
-        raise BindError(f"refusing to traverse symlinked parent directory: {target.parent}")
+        raise BindError(
+            f"refusing to traverse symlinked parent directory: {target.parent}"
+        )
     if target.exists():
         st = target.stat()
         if not stat.S_ISREG(st.st_mode):
@@ -387,11 +460,10 @@ def preflight_validate_target(target: Path) -> None:
             existing = target.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise BindError(f"target is not valid UTF-8: {target}") from exc
-        b_count = existing.count(BEGIN_MARKER)
-        e_count = existing.count(END_MARKER)
-        if b_count != e_count or b_count > 1:
+        begins, ends = _find_marker_lines(existing.splitlines(keepends=True))
+        if len(begins) != len(ends) or len(begins) > 1:
             raise BindError(f"malformed or duplicate managed markers in {target}")
-        if b_count == 1 and existing.index(END_MARKER) < existing.index(BEGIN_MARKER):
+        if len(begins) == 1 and ends[0] < begins[0]:
             raise BindError(f"inverted managed markers in {target}")
 
 
@@ -404,12 +476,17 @@ def upsert_managed_block(target: Path, block: str) -> None:
         file_mode = stat.S_IMODE(st.st_mode)
         existing = target.read_text(encoding="utf-8")
 
-    b_count = existing.count(BEGIN_MARKER)
-    if b_count == 1:
-        start = existing.index(BEGIN_MARKER)
-        end = existing.index(END_MARKER)
-        end_after = end + len(END_MARKER)
-        updated = existing[:start] + block + existing[end_after:]
+    lines = existing.splitlines(keepends=True)
+    begins, ends = _find_marker_lines(lines)
+    if len(begins) == 1:
+        end_line = lines[ends[0]]
+        line_ending = "\n" if end_line.endswith("\n") else ""
+        updated = (
+            "".join(lines[: begins[0]])
+            + block
+            + line_ending
+            + "".join(lines[ends[0] + 1 :])
+        )
     else:
         if not existing:
             updated = block + "\n"
@@ -432,28 +509,26 @@ def remove_managed_block(target: Path) -> bool:
     if not stat.S_ISREG(st.st_mode):
         raise BindError(f"target is not a regular file: {target}")
     existing = target.read_text(encoding="utf-8")
-    b_count = existing.count(BEGIN_MARKER)
-    e_count = existing.count(END_MARKER)
-    if b_count == 0 and e_count == 0:
+    lines = existing.splitlines(keepends=True)
+    begins, ends = _find_marker_lines(lines)
+    if len(begins) == 0 and len(ends) == 0:
         return False
-    if b_count != 1 or e_count != 1:
+    if len(begins) != 1 or len(ends) != 1:
         raise BindError(f"malformed or duplicate managed markers in {target}")
-    start = existing.index(BEGIN_MARKER)
-    end = existing.index(END_MARKER)
-    if end < start:
+    if ends[0] < begins[0]:
         raise BindError(f"inverted managed markers in {target}")
-    end_after = end + len(END_MARKER)
-    if end_after < len(existing) and existing[end_after : end_after + 1] == "\n":
-        end_after += 1
-    prefix = existing[:start]
-    suffix = existing[end_after:]
-    if prefix.endswith("\n\n") and suffix:
-        prefix = prefix[:-1]
-    elif not suffix:
-        prefix = prefix.rstrip("\n")
-        if prefix:
-            prefix += "\n"
-    updated = prefix + suffix
+    before = lines[: begins[0]]
+    after = lines[ends[0] + 1 :]
+    if not after:
+        if (
+            len(before) >= 2
+            and before[-1] in ("\n", "\r\n")
+            and before[-2] not in ("\n", "\r\n")
+        ):
+            before = before[:-1]
+    elif before and before[-1] in ("\n", "\r\n") and after[0] in ("\n", "\r\n"):
+        before = before[:-1]
+    updated = "".join(before) + "".join(after)
     _write_private_atomic(target, updated, mode=stat.S_IMODE(st.st_mode))
     return True
 
@@ -480,7 +555,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         try:
             loaded = _load_existing_worker(profile_path)
             status = loaded["status"] if loaded else "missing"
-        except Exception:
+        except (BindError, OSError, ValueError):
             status = "invalid"
 
     clis = {name: bool(shutil.which(name)) for name in CANDIDATE_CLIS}
@@ -513,137 +588,185 @@ def cmd_apply(args: argparse.Namespace) -> int:
     profile_path = config_dir / "worker.toml"
     _assert_outside_active_worktree(profile_path, config_dir)
 
-    prev_targets: list[str] = []
-    if profile_path.exists():
-        try:
-            prev = _load_existing_worker(profile_path)
+    with _worker_lock(config_dir):
+        prev_targets: list[str] = []
+        if profile_path.exists():
+            try:
+                prev = _load_existing_worker(profile_path)
+            except (BindError, OSError, ValueError) as exc:
+                raise BindError(
+                    f"existing {profile_path} is invalid ({exc}); repair it or run "
+                    "`bind_worker.py unbind --target <file>` for previously bound targets before overwriting"
+                ) from exc
             if prev:
-                prev_targets = list(prev["human"]["managed_targets"])
-        except BindError:
-            prev_targets = []
+                prev_targets = [
+                    _normalize_target_path(t) for t in prev["human"]["managed_targets"]
+                ]
 
-    if args.disable:
-        cfg = validate_worker_dict(
-            {"schema_version": 1, "status": "disabled", "human": {"managed_targets": []}}
-        )
-        for old_t in prev_targets:
-            remove_managed_block(Path(os.path.expanduser(old_t)))
-        _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
-        print(f"disabled {profile_path}")
-        return 0
-
-    if args.stdin:
-        raw_toml = sys.stdin.read()
-    elif args.from_file:
-        raw_toml = Path(args.from_file).read_text(encoding="utf-8")
-    else:
-        raise BindError("apply requires --stdin, --from-file <path>, or --disable")
-
-    tomllib = _get_tomllib()
-    try:
-        parsed = tomllib.loads(raw_toml)
-    except Exception as exc:
-        raise BindError(f"invalid TOML input: {exc}") from exc
-
-    cfg = validate_worker_dict(parsed)
-    requested_raw = args.target if args.target is not None else cfg["human"]["managed_targets"]
-    requested_paths: list[str] = []
-    for raw_t in requested_raw:
-        norm_t = str(Path(os.path.expanduser(raw_t)))
-        _assert_outside_active_worktree(Path(norm_t), config_dir)
-        preflight_validate_target(Path(norm_t))
-        if norm_t not in requested_paths:
-            requested_paths.append(norm_t)
-
-    for stale_t in prev_targets:
-        if stale_t not in requested_paths and Path(stale_t).exists():
-            preflight_validate_target(Path(stale_t))
-
-    # Remove blocks from previously managed targets no longer requested.
-    active_recorded = list(prev_targets)
-    for stale_t in list(prev_targets):
-        if stale_t not in requested_paths:
-            remove_managed_block(Path(stale_t))
-            active_recorded.remove(stale_t)
-
-    cfg["human"]["managed_targets"] = list(active_recorded)
-    _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
-
-    if cfg["status"] == "disabled":
-        for rem_t in list(active_recorded):
-            remove_managed_block(Path(rem_t))
-        cfg["human"]["managed_targets"] = []
-        _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
-        return 0
-
-    block = render_managed_block(cfg)
-    codex_agents = resolve_codex_home() / "AGENTS.md"
-    codex_override = resolve_codex_home() / "AGENTS.override.md"
-
-    for target_str in requested_paths:
-        target_path = Path(target_str)
-        if (
-            target_path.resolve(strict=False) == codex_agents.resolve(strict=False)
-            and codex_override.is_file()
-            and codex_override.stat().st_size > 0
-        ):
-            print(
-                f"warning: {codex_override} is non-empty and shadows {codex_agents}",
-                file=sys.stderr,
+        if args.disable:
+            cfg = validate_worker_dict(
+                {
+                    "schema_version": 1,
+                    "status": "disabled",
+                    "human": {"managed_targets": []},
+                }
             )
-        was_added = False
-        if target_str not in active_recorded:
-            active_recorded.append(target_str)
-            was_added = True
-            cfg["human"]["managed_targets"] = list(active_recorded)
+            for old_t in prev_targets:
+                _assert_outside_active_worktree(Path(old_t), config_dir)
+                preflight_validate_target(Path(old_t))
+            for old_t in prev_targets:
+                remove_managed_block(Path(old_t))
             _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
-        try:
-            upsert_managed_block(target_path, block)
-        except (BindError, OSError) as exc:
-            if was_added and target_str in active_recorded:
-                active_recorded.remove(target_str)
-                cfg["human"]["managed_targets"] = list(active_recorded)
-                _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
-            raise BindError(f"failed updating {target_path}: {exc}") from exc
+            print(f"disabled {profile_path}")
+            return 0
 
-    print(
-        f"bound {profile_path} (managed_targets={len(cfg['human']['managed_targets'])})"
-    )
-    return 0
+        if args.stdin:
+            raw_toml = sys.stdin.read()
+        elif args.from_file:
+            raw_toml = Path(args.from_file).read_text(encoding="utf-8")
+        else:
+            raise BindError("apply requires --stdin, --from-file <path>, or --disable")
+
+        tomllib = _get_tomllib()
+        try:
+            parsed = tomllib.loads(raw_toml)
+        except Exception as exc:
+            raise BindError(f"invalid TOML input: {exc}") from exc
+
+        cfg = validate_worker_dict(parsed)
+        requested_raw = (
+            args.target if args.target is not None else cfg["human"]["managed_targets"]
+        )
+        requested_paths: list[str] = []
+        for raw_t in requested_raw:
+            norm_t = _normalize_target_path(raw_t)
+            _assert_outside_active_worktree(Path(norm_t), config_dir)
+            preflight_validate_target(Path(norm_t))
+            if norm_t not in requested_paths:
+                requested_paths.append(norm_t)
+
+        for stale_t in prev_targets:
+            if stale_t not in requested_paths:
+                _assert_outside_active_worktree(Path(stale_t), config_dir)
+                if Path(stale_t).exists():
+                    preflight_validate_target(Path(stale_t))
+
+        # Remove blocks from previously managed targets no longer requested.
+        active_recorded = list(prev_targets)
+        for stale_t in list(prev_targets):
+            if stale_t not in requested_paths:
+                remove_managed_block(Path(stale_t))
+                active_recorded.remove(stale_t)
+
+        cfg["human"]["managed_targets"] = list(active_recorded)
+        _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
+
+        if cfg["status"] == "disabled":
+            for rem_t in list(active_recorded):
+                remove_managed_block(Path(rem_t))
+            cfg["human"]["managed_targets"] = []
+            _write_private_atomic(profile_path, serialize_worker_toml(cfg), mode=0o600)
+            return 0
+
+        block = render_managed_block(cfg)
+        codex_agents = resolve_codex_home() / "AGENTS.md"
+        codex_override = resolve_codex_home() / "AGENTS.override.md"
+
+        for target_str in requested_paths:
+            target_path = Path(target_str)
+            if (
+                target_path.resolve(strict=False) == codex_agents.resolve(strict=False)
+                and codex_override.is_file()
+                and codex_override.stat().st_size > 0
+            ):
+                print(
+                    f"warning: {codex_override} is non-empty and shadows {codex_agents}",
+                    file=sys.stderr,
+                )
+            was_added = False
+            if target_str not in active_recorded:
+                active_recorded.append(target_str)
+                was_added = True
+                cfg["human"]["managed_targets"] = list(active_recorded)
+                _write_private_atomic(
+                    profile_path, serialize_worker_toml(cfg), mode=0o600
+                )
+            try:
+                upsert_managed_block(target_path, block)
+            except (BindError, OSError) as exc:
+                if was_added and target_str in active_recorded:
+                    active_recorded.remove(target_str)
+                    cfg["human"]["managed_targets"] = list(active_recorded)
+                    _write_private_atomic(
+                        profile_path, serialize_worker_toml(cfg), mode=0o600
+                    )
+                raise BindError(f"failed updating {target_path}: {exc}") from exc
+
+        print(
+            f"bound {profile_path} (managed_targets={len(cfg['human']['managed_targets'])})"
+        )
+        return 0
 
 
 def cmd_unbind(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     profile_path = config_dir / "worker.toml"
-    targets: list[str] = []
-    loaded: dict[str, Any] | None = None
+    _assert_outside_active_worktree(profile_path, config_dir)
 
-    if profile_path.exists():
-        loaded = _load_existing_worker(profile_path)
-        if loaded:
-            targets.extend(loaded["human"]["managed_targets"])
+    with _worker_lock(config_dir):
+        targets: list[str] = []
+        loaded: dict[str, Any] | None = None
 
-    for extra in args.target or []:
-        norm_extra = str(Path(os.path.expanduser(extra)))
-        if norm_extra not in targets:
-            targets.append(norm_extra)
-
-    removed_count = 0
-    for target_str in targets:
-        if remove_managed_block(Path(target_str)):
-            removed_count += 1
-
-    if args.purge_profile:
         if profile_path.exists():
-            if profile_path.is_symlink():
-                raise BindError(f"refusing to unlink symlinked profile: {profile_path}")
-            profile_path.unlink()
-    elif loaded is not None:
-        loaded["human"]["managed_targets"] = []
-        _write_private_atomic(profile_path, serialize_worker_toml(loaded), mode=0o600)
+            try:
+                loaded = _load_existing_worker(profile_path)
+            except (BindError, OSError, ValueError) as exc:
+                if not args.target:
+                    raise BindError(
+                        f"existing {profile_path} is invalid ({exc}); pass explicit "
+                        "`--target <file>` to strip client blocks or repair the profile"
+                    ) from exc
+                print(
+                    f"warning: skipping invalid {profile_path} ({exc}); stripping explicit --target only",
+                    file=sys.stderr,
+                )
+                loaded = None
+            if loaded:
+                for rec_t in loaded["human"]["managed_targets"]:
+                    norm_rec = _normalize_target_path(rec_t)
+                    if norm_rec not in targets:
+                        targets.append(norm_rec)
 
-    print(f"unbound {removed_count} target(s)")
-    return 0
+        for extra in args.target or []:
+            norm_extra = _normalize_target_path(extra)
+            if norm_extra not in targets:
+                targets.append(norm_extra)
+
+        for target_str in targets:
+            _assert_outside_active_worktree(Path(target_str), config_dir)
+            if Path(target_str).exists():
+                preflight_validate_target(Path(target_str))
+
+        removed_count = 0
+        for target_str in targets:
+            if remove_managed_block(Path(target_str)):
+                removed_count += 1
+
+        if args.purge_profile:
+            if profile_path.exists():
+                if profile_path.is_symlink():
+                    raise BindError(
+                        f"refusing to unlink symlinked profile: {profile_path}"
+                    )
+                profile_path.unlink()
+        elif loaded is not None:
+            loaded["human"]["managed_targets"] = []
+            _write_private_atomic(
+                profile_path, serialize_worker_toml(loaded), mode=0o600
+            )
+
+        print(f"unbound {removed_count} target(s)")
+        return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -653,12 +776,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
 
-    p_probe = sub.add_parser("probe", help="Probe available CLIs and worker.toml status")
+    p_probe = sub.add_parser(
+        "probe", help="Probe available CLIs and worker.toml status"
+    )
     p_probe.add_argument("--json", action="store_true", help="Emit JSON output")
     p_probe.set_defaults(func=cmd_probe)
 
-    p_apply = sub.add_parser("apply", help="Validate and persist worker.toml + managed blocks")
-    p_apply.add_argument("--stdin", action="store_true", help="Read worker TOML from stdin")
+    p_apply = sub.add_parser(
+        "apply", help="Validate and persist worker.toml + managed blocks"
+    )
+    p_apply.add_argument(
+        "--stdin", action="store_true", help="Read worker TOML from stdin"
+    )
     p_apply.add_argument("--from-file", default=None, help="Read worker TOML from path")
     p_apply.add_argument(
         "--disable",
@@ -673,7 +802,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_apply.set_defaults(func=cmd_apply)
 
-    p_unbind = sub.add_parser("unbind", help="Strip managed blocks from recorded targets")
+    p_unbind = sub.add_parser(
+        "unbind", help="Strip managed blocks from recorded targets"
+    )
     p_unbind.add_argument(
         "--target",
         action="append",

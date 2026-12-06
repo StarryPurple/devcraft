@@ -17,13 +17,14 @@ Provider-agnostic role and topology rules grounded in empirical multi-agent fail
 2. **Single-round blind critique over free-form multi-round debate**:
    - Never run unconstrained multi-round agent chat loops, which collapse into sycophantic false consensus or amplify early hallucinations.
    - Run 1 cold blind pass per reviewer/advisor, then judge claims strictly against repository code and test execution.
-3. **Heterogeneous maker/checker rule**:
-   - Select a reviewer whose `model_family` in `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml` differs from the active host model family.
-   - If a runner fails or model family cannot be determined behind an opaque proxy, report transparently (`cross-model unverified` or explicit `self-audit` fallback); never disguise same-model review as cross-model review.
+3. **Heterogeneous maker/checker & cold-context capability verification**:
+   - Prefer an external runner whose `model_family` in `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml` differs from the active host model family.
+   - Before launching either an external CLI runner or a native host read-only subagent, verify which independence guarantees the runtime actually supplies (**fresh/cold context** with zero inherited parent conversation, **runner-enforced read-only**, and **heterogeneous vs. same model family**).
+   - Never treat an inherited-context child session as a cold reviewer or blind council member. When external CLIs are unavailable, sandbox-blocked, or behind an opaque proxy, disclose the exact fallback transparently (`cold-native-same-model`, `cross-model unverified`, or `self-audit fallback`)—never disguise same-model or warm-context review as cold cross-model review.
 4. **Two-stage review priority**:
-   - **Stage 1 — Spec & Contract Compliance**: verify requested behavior, acceptance criteria, and `AGENTS.md` rules from `Policy Ref`.
+   - **Stage 1 — Spec & Contract Compliance**: verify requested behavior, acceptance criteria, and `AGENTS.md` rules from the resolved `Policy Ref` SHA.
    - **Stage 2 — Invariants, Architecture & Anti-Slop**: check correctness, edge cases, module boundaries, root-cause purity, and test evidence.
 5. **Worktree isolation & circuit breaker**:
-   - Isolate mutating workers in external `git worktree` directories created from a pinned commit SHA (cap active mutating workers at **2–3**; cap review/fix retries at **2** iterations).
+   - Isolate mutating workers in external `git worktree` directories created from a pinned commit SHA (cap active mutating workers at **2–3**; cap review/fix retries at **2** iterations). Treat linked worktrees as directory isolation paired with mandatory post-run allowlist diff audit, not kernel-enforced per-file locks.
 6. **Mandatory Second-Pass Anti-Sycophancy Audit**:
-   - Treat every reviewer, council, or worker output as untrusted evidence. Verify cited `path:line` claims against the pinned snapshot and classify each point into **Adopt** (verified defect/insight), **Reframe** (real issue with over-engineered fix), or **Reject** (false premise, boilerplate, or out-of-scope churn).
+   - Treat every reviewer, council, or worker output as untrusted evidence. Verify cited `path:line` claims against the pinned review snapshot (flagging any working-tree drift since dispatch) and classify each point into **Adopt** (verified defect/insight), **Reframe** (real issue with over-engineered fix), or **Reject** (false premise, boilerplate, or out-of-scope churn).

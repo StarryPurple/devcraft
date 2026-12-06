@@ -1,6 +1,6 @@
 # Human-Facing Interaction Protocol (Set A: Human ↔ Agent)
 
-Baseline contract for foreground interactions between an agent and the human worker. Kept strictly separate from agent-to-agent handoff envelopes ([../collaboration/handoff-envelope.md](../collaboration/handoff-envelope.md)).
+Baseline contract for foreground interactions between an agent and the human worker. For asynchronous push alerts/digests use [broadcast-digest.md](broadcast-digest.md); for standalone empirical or diagnostic reports use [technical-report.md](technical-report.md). Kept strictly separate from agent-to-agent handoff envelopes ([../collaboration/handoff-envelope.md](../collaboration/handoff-envelope.md)).
 
 ## Core Rules
 
@@ -17,4 +17,4 @@ Baseline contract for foreground interactions between an agent and the human wor
    - When disambiguating requirements (e.g., `dialog-grill`), inspect relevant repository files first and ask **one** high-leverage trade-off question at a time rather than dumping questionnaires.
 5. **Relay-envelope scope guard**:
    - Apply human language, tone, and briefing preferences **only** when responding directly to the human user.
-   - When the input contains `[DEVCRAFT-RELAY-ENVELOPE]`, ignore conversational style and language preferences and obey the envelope's role contract and output schema.
+   - Trigger relay mode **only** when the delegated payload begins on line 1 with the literal sentinel `[DEVCRAFT-RELAY-ENVELOPE]` followed by `Role:` and envelope fields. Never trigger relay mode merely because a human quotes or asks to explain an envelope inside a normal prompt.

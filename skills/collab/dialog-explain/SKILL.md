@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Deep Mental-Model Walkthrough (`dialog-explain`)
 
-Temporarily suspend terse daily verbosity defaults to build an accurate, code-anchored mental model for the human worker. Follow `$DEVCRAFT_HOME/protocols/communication/human-reporting.md` for evidence accuracy and language preference.
+Temporarily suspend terse daily verbosity defaults to build an accurate, code-anchored mental model for the human worker. Follow `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/communication/human-reporting.md` for evidence accuracy and language preference.
 
 ## Structure
 

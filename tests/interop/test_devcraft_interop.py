@@ -101,8 +101,12 @@ class TestDevcraftInterop(unittest.TestCase):
                 manifest = skill_dir / "SKILL.md"
                 self.assertTrue(manifest.is_file(), msg=f"missing {manifest}")
                 text = manifest.read_text(encoding="utf-8")
-                match = re.search(r"^name:\s*([A-Za-z0-9_-]+)\s*$", text, flags=re.MULTILINE)
-                self.assertIsNotNone(match, msg=f"missing frontmatter name in {manifest}")
+                match = re.search(
+                    r"^name:\s*([A-Za-z0-9_-]+)\s*$", text, flags=re.MULTILINE
+                )
+                self.assertIsNotNone(
+                    match, msg=f"missing frontmatter name in {manifest}"
+                )
                 assert match is not None
                 skill_name = match.group(1)
                 self.assertEqual(skill_name, skill_dir.name)
@@ -238,10 +242,15 @@ class TestDevcraftInterop(unittest.TestCase):
                     "process-compose.yaml.tmpl",
                 ):
                     self.assertTrue(
-                        (target_dir / "service-harness" / "references" / sup_tmpl).is_file()
+                        (
+                            target_dir / "service-harness" / "references" / sup_tmpl
+                        ).is_file()
                     )
                 offboard_ref = (
-                    target_dir / "devcraft-reconcile" / "references" / "offboard-checklists.md"
+                    target_dir
+                    / "devcraft-reconcile"
+                    / "references"
+                    / "offboard-checklists.md"
                 )
                 self.assertTrue(offboard_ref.is_file())
                 offboard_text = offboard_ref.read_text(encoding="utf-8")
@@ -254,10 +263,21 @@ class TestDevcraftInterop(unittest.TestCase):
                     self.assertIn(section, offboard_text)
 
             proto_dir = fake_home / ".config" / "devcraft" / "protocols"
-            self.assertTrue((proto_dir / "collaboration" / "adversarial-review.md").is_file())
-            self.assertTrue((proto_dir / "collaboration" / "handoff-envelope.md").is_file())
-            self.assertTrue((proto_dir / "communication" / "human-reporting.md").is_file())
-            self.assertTrue((proto_dir / "communication" / "broadcast-digest.md").is_file())
+            self.assertTrue(
+                (proto_dir / "collaboration" / "adversarial-review.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "collaboration" / "handoff-envelope.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "communication" / "human-reporting.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "communication" / "broadcast-digest.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "communication" / "technical-report.md").is_file()
+            )
             runtime_home = fake_home / ".local" / "share" / "devcraft"
             self.assertTrue((runtime_home / "docs" / "tooling-grill.md").is_file())
 
@@ -266,13 +286,30 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertFalse((runtime_home / "gates" / "test-check-bash.sh").exists())
             self.assertFalse((runtime_home / "sdks" / "python" / "tests").exists())
             self.assertTrue(
-                (runtime_home / "sdks" / "python" / "src" / "devcraft_env" / "__init__.py").is_file()
+                (
+                    runtime_home
+                    / "sdks"
+                    / "python"
+                    / "src"
+                    / "devcraft_env"
+                    / "__init__.py"
+                ).is_file()
             )
             staged_bind = (
-                runtime_home / "skills" / "collab" / "devcraft-worker-bind" / "scripts" / "bind_worker.py"
+                runtime_home
+                / "skills"
+                / "collab"
+                / "devcraft-worker-bind"
+                / "scripts"
+                / "bind_worker.py"
             )
             staged_lit = (
-                runtime_home / "skills" / "research" / "lit-scout" / "scripts" / "lit_query.py"
+                runtime_home
+                / "skills"
+                / "research"
+                / "lit-scout"
+                / "scripts"
+                / "lit_query.py"
             )
             self.assertTrue(staged_bind.is_file())
             self.assertTrue(staged_lit.is_file())
@@ -364,7 +401,9 @@ class TestDevcraftInterop(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res_conflict.returncode, 0)
-            self.assertEqual((conflict_dir / "marker.txt").read_text(encoding="utf-8"), "keep")
+            self.assertEqual(
+                (conflict_dir / "marker.txt").read_text(encoding="utf-8"), "keep"
+            )
 
             # Foreign symlink with colliding skill name must also fail pre-flight without clobbering.
             colliding_foreign = agents_skills / "codebase-init"
@@ -392,12 +431,16 @@ class TestDevcraftInterop(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res_unmanaged.returncode, 0)
-            self.assertEqual((unmanaged / "docs" / "keep.md").read_text(encoding="utf-8"), "precious")
+            self.assertEqual(
+                (unmanaged / "docs" / "keep.md").read_text(encoding="utf-8"), "precious"
+            )
 
             # Worker profile in ~/.config/devcraft/worker.toml must survive install.sh --uninstall.
             worker_toml = fake_home / ".config" / "devcraft" / "worker.toml"
             worker_toml.parent.mkdir(parents=True, exist_ok=True)
-            worker_toml.write_text('schema_version = 1\nstatus = "configured"\n', encoding="utf-8")
+            worker_toml.write_text(
+                'schema_version = 1\nstatus = "configured"\n', encoding="utf-8"
+            )
 
             res_un = subprocess.run(
                 [
@@ -430,7 +473,14 @@ class TestDevcraftInterop(unittest.TestCase):
             env.pop("DEVCRAFT_HOME", None)
             env.pop("DEVCRAFT_CONFIG", None)
             res = subprocess.run(
-                ["bash", str(REPO_ROOT / "install.sh"), "--mode", "dev", "--only", "devcraft"],
+                [
+                    "bash",
+                    str(REPO_ROOT / "install.sh"),
+                    "--mode",
+                    "dev",
+                    "--only",
+                    "devcraft",
+                ],
                 env=env,
                 capture_output=True,
                 text=True,
@@ -438,7 +488,14 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, msg=res.stderr)
             self.assertTrue(
-                (fake_home / ".local" / "share" / "devcraft" / "docs" / "tooling-grill.md").is_file()
+                (
+                    fake_home
+                    / ".local"
+                    / "share"
+                    / "devcraft"
+                    / "docs"
+                    / "tooling-grill.md"
+                ).is_file()
             )
 
     def test_check_env_script_gate_and_sdk_helpers(self) -> None:
@@ -458,7 +515,9 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             (repo / "CLAUDE.md").symlink_to("AGENTS.md")
             (repo / "docs").mkdir()
-            (repo / "docs" / "AGENTS.md").write_text("# Docs\n\nSingle tier.\n", encoding="utf-8")
+            (repo / "docs" / "AGENTS.md").write_text(
+                "# Docs\n\nSingle tier.\n", encoding="utf-8"
+            )
             (repo / ".config").mkdir()
             (repo / ".config" / "devcraft.toml").write_text(
                 "schema_version = 1\n\n"
@@ -510,7 +569,9 @@ class TestDevcraftInterop(unittest.TestCase):
                 )
 
             # SDK helpers: unbound optional returns None; require raises BE010.
-            self.assertIsNone(devcraft_env.optional_path("dataset_root", repo_root=repo))
+            self.assertIsNone(
+                devcraft_env.optional_path("dataset_root", repo_root=repo)
+            )
             with self.assertRaises(devcraft_env.DevcraftEnvError) as ctx:
                 devcraft_env.require_path("dataset_root", repo_root=repo)
             self.assertEqual(ctx.exception.code, "BE010")
@@ -582,7 +643,9 @@ class TestDevcraftInterop(unittest.TestCase):
             starter_res = subprocess.run(
                 [
                     sys.executable,
-                    str(REPO_ROOT / "templates" / "env" / "minimal-resolver-example.py"),
+                    str(
+                        REPO_ROOT / "templates" / "env" / "minimal-resolver-example.py"
+                    ),
                     "--repo-root",
                     str(repo),
                 ],
@@ -617,7 +680,9 @@ class TestDevcraftInterop(unittest.TestCase):
             )
 
             # repo_main defaults --repo-root to the bound repo root.
-            self.assertEqual(devcraft_env.repo_main(repo, ["validate-contract", "--no-git"]), 0)
+            self.assertEqual(
+                devcraft_env.repo_main(repo, ["validate-contract", "--no-git"]), 0
+            )
 
             # validate-contract accepts --no-git cleanly.
             val_nogit = subprocess.run(
@@ -650,10 +715,15 @@ class TestDevcraftInterop(unittest.TestCase):
 
     def test_worker_bind_lifecycle_shadowing_recovery_and_worktree_guard(self) -> None:
         bind_script = (
-            REPO_ROOT / "skills" / "collab" / "devcraft-worker-bind" / "scripts" / "bind_worker.py"
+            REPO_ROOT
+            / "skills"
+            / "collab"
+            / "devcraft-worker-bind"
+            / "scripts"
+            / "bind_worker.py"
         )
         sample_worker_toml = (
-            'schema_version = 1\n'
+            "schema_version = 1\n"
             'status = "configured"\n\n'
             "[human]\n"
             'language = "zh-CN"\n'
@@ -709,7 +779,9 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertFalse(info1["codex_shadowed_by_override"])
 
             # 2. Non-empty AGENTS.override.md triggers shadowing detection and apply stderr warning.
-            (codex_dir / "AGENTS.override.md").write_text("# Override active\n", encoding="utf-8")
+            (codex_dir / "AGENTS.override.md").write_text(
+                "# Override active\n", encoding="utf-8"
+            )
             p2 = subprocess.run(
                 [sys.executable, str(bind_script), "probe", "--json"],
                 cwd=neutral_cwd,
@@ -754,9 +826,13 @@ class TestDevcraftInterop(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(profile_path.stat().st_mode), 0o600)
 
             claude_after = claude_md.read_text(encoding="utf-8")
-            self.assertIn("# Personal Claude Header\n\nKeep this paragraph intact.", claude_after)
+            self.assertIn(
+                "# Personal Claude Header\n\nKeep this paragraph intact.", claude_after
+            )
             self.assertIn("<!-- begin:devcraft-human -->", claude_after)
-            self.assertIn("[DEVCRAFT-RELAY-ENVELOPE]", claude_after)
+            self.assertIn(
+                "begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]`", claude_after
+            )
             block_match = re.search(
                 r"<!-- begin:devcraft-human -->.*<!-- end:devcraft-human -->",
                 claude_after,
@@ -881,30 +957,211 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertEqual(disabled_doc["status"], "disabled")
             self.assertEqual(disabled_doc["human"]["managed_targets"], [])
 
-            # 6. Refuses writing worker state or managed targets inside an active git worktree.
+            # 6. Refuses touching targets inside a git worktree even when run from a neutral CWD.
             worktree_repo = tmp_path / "active-repo"
             worktree_repo.mkdir()
             _git(worktree_repo, "init", "-b", "main")
             repo_agents = worktree_repo / "AGENTS.md"
             repo_agents.write_text("# Repo contract\n", encoding="utf-8")
-            refuse_target = subprocess.run(
+            for run_cwd in (worktree_repo, neutral_cwd):
+                refuse_target = subprocess.run(
+                    [
+                        sys.executable,
+                        str(bind_script),
+                        "apply",
+                        "--stdin",
+                        "--target",
+                        str(repo_agents),
+                    ],
+                    input=sample_worker_toml,
+                    cwd=run_cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(refuse_target.returncode, 0)
+            refuse_unbind = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "unbind",
+                    "--target",
+                    str(repo_agents),
+                ],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(refuse_unbind.returncode, 0)
+            self.assertEqual(
+                repo_agents.read_text(encoding="utf-8"), "# Repo contract\n"
+            )
+
+            # 7. Relative --target is canonicalized to absolute so unbind from another CWD works.
+            rel_res = subprocess.run(
                 [
                     sys.executable,
                     str(bind_script),
                     "apply",
                     "--stdin",
                     "--target",
-                    str(repo_agents),
+                    "CLAUDE.md",
                 ],
                 input=sample_worker_toml,
-                cwd=worktree_repo,
+                cwd=claude_dir,
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertNotEqual(refuse_target.returncode, 0)
-            self.assertEqual(repo_agents.read_text(encoding="utf-8"), "# Repo contract\n")
+            self.assertEqual(rel_res.returncode, 0, msg=rel_res.stderr)
+            stored_targets = tomllib.loads(profile_path.read_text(encoding="utf-8"))[
+                "human"
+            ]["managed_targets"]
+            self.assertEqual(stored_targets, [str(claude_md)])
+            unb_elsewhere = subprocess.run(
+                [sys.executable, str(bind_script), "unbind"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(unb_elsewhere.returncode, 0, msg=unb_elsewhere.stderr)
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+
+            # 8. Inline marker documentation and extra trailing blank lines survive bind/unbind.
+            inline_doc = (
+                "# Docs\n"
+                "Mention `<!-- begin:devcraft-human -->` and `<!-- end:devcraft-human -->` inline.\n\n\n"
+            )
+            claude_md.write_text(inline_doc, encoding="utf-8")
+            inline_apply = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                ],
+                input=sample_worker_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(inline_apply.returncode, 0, msg=inline_apply.stderr)
+            inline_unbind = subprocess.run(
+                [sys.executable, str(bind_script), "unbind"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(inline_unbind.returncode, 0, msg=inline_unbind.stderr)
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), inline_doc)
+            claude_md.write_text(claude_orig, encoding="utf-8")
+
+            # 9. Role list rejects bare strings & unknown runners; dotted runner IDs round-trip.
+            bad_role_str = sample_worker_toml.replace(
+                'preferred_reviewers = ["codex_cli"]',
+                'preferred_reviewers = "codex_cli"',
+            )
+            res_bad_str = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--stdin"],
+                input=bad_role_str,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_bad_str.returncode, 0)
+
+            dotted_toml = (
+                'schema_version = 1\nstatus = "configured"\n\n'
+                '[runners."codex.astra"]\ncommand = "codex"\nmodel_family = "openai"\n\n'
+                '[roles]\npreferred_reviewers = ["codex.astra"]\n'
+            )
+            res_dotted = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--stdin"],
+                input=dotted_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_dotted.returncode, 0, msg=res_dotted.stderr)
+            reloaded_dotted = tomllib.loads(profile_path.read_text(encoding="utf-8"))
+            self.assertIn("codex.astra", reloaded_dotted["runners"])
+
+            # 10. Corrupted worker.toml fails closed on --disable / bare unbind, allows explicit recovery.
+            rebind = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                ],
+                input=sample_worker_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(rebind.returncode, 0, msg=rebind.stderr)
+            profile_path.write_text("schema_version = 999\n", encoding="utf-8")
+            dis_fail = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--disable"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(dis_fail.returncode, 0)
+            self.assertEqual(
+                profile_path.read_text(encoding="utf-8"), "schema_version = 999\n"
+            )
+            bare_unb_fail = subprocess.run(
+                [sys.executable, str(bind_script), "unbind"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(bare_unb_fail.returncode, 0)
+            explicit_recover = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "unbind",
+                    "--target",
+                    str(claude_md),
+                    "--purge-profile",
+                ],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                explicit_recover.returncode, 0, msg=explicit_recover.stderr
+            )
+            self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
+            self.assertFalse(profile_path.exists())
 
 
 if __name__ == "__main__":

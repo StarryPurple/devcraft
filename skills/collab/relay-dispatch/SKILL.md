@@ -6,13 +6,13 @@ disable-model-invocation: true
 
 # Bounded Worktree Leaf Dispatch (`relay-dispatch`)
 
-Delegate well-scoped, decoupled leaf implementation tasks safely without triggering parallel implicit-decision collisions (`Actions as Decisions`). Read `$DEVCRAFT_HOME/protocols/collaboration/adversarial-review.md`, `$DEVCRAFT_HOME/protocols/collaboration/handoff-envelope.md`, and [references/worktree-checklist.md](references/worktree-checklist.md).
+Delegate well-scoped, decoupled leaf implementation tasks safely without triggering parallel implicit-decision collisions (`Actions as Decisions`). Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/worktree-checklist.md](references/worktree-checklist.md).
 
 ## Eligibility Gate (Stop Before Dispatching)
 
 1. **Skip delegation and implement single-threaded** if the change is `<~50` lines, alters shared cross-module interfaces, or couples with concurrent edits in another worktree.
 2. Cap concurrent mutating worktrees at `roles.max_parallel_workers` (1–3, default `2`).
-3. Confirm target `AGENTS.md` permits automated code edits on the scoped paths.
+3. Confirm target `AGENTS.md` permits automated code edits on the scoped paths. Note that a linked `git worktree` isolates the checkout directory but does not kernel-enforce per-file allowlists—strict allowlist enforcement happens in step 3 below before integration.
 
 ## Workflow
 
@@ -25,5 +25,6 @@ Delegate well-scoped, decoupled leaf implementation tasks safely without trigger
    - Cap retries at **2 iterations**; if verification fails twice or returns `STATUS: BLOCKED`, halt delegation and finish directly on the Primary Architect or escalate to the human.
 
 3. **Audit before integration**:
-   - Run `git -C <wt_path> status --porcelain` and `git -C <wt_path> diff` to reject edits outside the allowlist, untracked escape artifacts, unexpected symlinks, or defensive bloat.
-   - Verify the primary worktree base has not drifted incompatibly before applying the verified patch and running final repository gates; remove the temporary worktree only after clean integration (preserve failed worktrees containing diagnostic changes until inspected).
+   - Inspect `git -C <wt_path> status --porcelain` and compare **all tracked changes (staged and unstaged)** against `"$BASE_SHA"` via `git -C <wt_path> diff "$BASE_SHA"`.
+   - For every untracked path (`??`), verify its file type (reject symlinks or special files) and read its full contents; reject any modified or added path outside `Write Boundary` or any defensive bloat.
+   - Verify the primary worktree base has not drifted incompatibly, then integrate **the exact audited tracked diff plus audited untracked files** and run final repository gates before cleanup (`git worktree remove <wt_path>`; preserve failed worktrees containing diagnostic changes until inspected).

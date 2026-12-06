@@ -1,0 +1,29 @@
+# Standalone Technical & Empirical Report Protocol (`protocols/communication/technical-report.md`)
+
+Formatting and evidence contract for **standalone analytical, diagnostic, or research reports** (experiment ablations, evaluation comparisons, root-cause investigations, advisor milestone reports) that exceed a 400-word push card ([broadcast-digest.md](broadcast-digest.md)) and need fuller provenance than a terse session sign-off ([human-reporting.md](human-reporting.md)).
+
+Do not force an artificial short word cap onto empirical reports; instead enforce **retrieval-surface structure**, **provenance traceability**, and **zero CoT leakage**.
+
+## Required Sections
+
+1. **Header & Scope**:
+   - **Audience**: who makes a decision from this report (advisor, teammate, maintainer).
+   - **Question / Hypothesis**: exact engineering or research question being evaluated.
+   - **Pinned Provenance**: commit SHA(s), dataset/checkpoint IDs, run IDs, and date window.
+2. **Executive Verdict** *(top of document, `<= 3` bullets)*:
+   - Bottom-line finding, pass/fail status, or decision recommendation before any methodology narrative.
+3. **Method & Evaluation Contract**:
+   - Baselines, fixed denominator/splits, exact commands/configs, and explicit separation of **executed** measurements versus **statically inferred** claims.
+   - Keep engineering/environment errors and invalid initial states segregated from model/policy metrics; never shrink denominators silently.
+4. **Evidence & Quantitative Breakdown**:
+   - Structured tables or scan-anchored bullets citing exact `path:line`, metric deltas (`baseline -> candidate`), and artifact links.
+   - Surface worst-case slices and failure taxonomies alongside headline averages.
+5. **Limitations & Unverified Scope**:
+   - Missing hardware/cluster checks, confounders, small sample sizes, or sandbox/permission exclusions.
+6. **Decisions, Trade-Offs & Next Actions**:
+   - Rejected alternatives with concrete failure modes, plus `@owner`-bound next actions and concrete acceptance criteria.
+
+## Anti-Slop Invariants
+
+- Apply [human-reporting.md](human-reporting.md) rigor (no sycophancy, no re-narrating raw logs, explicit executed vs. inferred boundaries).
+- Keep committed repository copies subject to the target repo's `docs/AGENTS.md` tier rules (e.g., `.agents/records/<study-id>/` + `.agents/notes/concluded/`).

@@ -6,8 +6,8 @@ Unlike interactive 1-on-1 replies ([human-reporting.md](human-reporting.md), whe
 
 ## Global Anti-Noise Invariants
 
-1. **Delta-Only (Never Re-Dump Static State)**: Report only **state transitions** since the previous window (new P0/P1 findings, crossed training milestones, newly closed items, health flips `Green -> Red`). Never re-list unchanged active tasks or yesterday's steady state.
-2. **Quiet-Day Suppression**: When zero anomalies and zero state transitions occurred, collapse all healthy targets into **one single heartbeat line** (e.g., `🟢 3 monitored projects healthy; zero new blockers in the last 24h`), or skip pushing entirely when `quiet_on_idle` is enabled. Never pad idle days with filler prose.
+1. **Delta-Only With Explicit Baseline Cursor**: Report only **state transitions** since the last successfully delivered cursor (commit SHA, training step, or window timestamp) and deduplicate retries against that cursor. On first run with no prior cursor, state `Baseline: <window>` explicitly instead of re-dumping static backlog as new deltas.
+2. **Quiet-Day Suppression & Coverage Integrity**: Before declaring targets healthy, verify every monitored source was actually collected. If any source failed, timed out, or was unreachable, report `🟡 Coverage degraded: <source> uncollected` instead of emitting a false green heartbeat. Only when all sources succeeded with zero anomalies or transitions, collapse healthy targets into **one single heartbeat line** (e.g., `🟢 3 monitored projects healthy; zero new blockers in the last 24h`), or skip pushing when `quiet_on_idle` is enabled.
 3. **Link, Don't List (Progressive Disclosure)**: Never paste `> 5` lines of raw logs, stack traces, or full task tables into chat streams. Keep the primary card scannable and push granular evidence to a single deep link (Docx, dashboard, commit, or issue).
 4. **Explicit Owner Binding (Anti-Bystander Rule)**: Every actionable anomaly or pending verification item must name a concrete `project_id` / `@owner` and one next action so group alerts do not diffuse responsibility.
 5. **Actionable Interrupts Only**: Real-time push notifications (`Archetype A`) are reserved strictly for *urgent + actionable* events (wasted compute, crashed runs, broken auth, P0 regressions). Defer P1/P2 items and routine progress to predictable scheduled batches (`Archetype B` / `C`).
@@ -18,7 +18,9 @@ Unlike interactive 1-on-1 replies ([human-reporting.md](human-reporting.md), whe
 
 Select the archetype matching the trigger and audience; never use one generic template across real-time alerts, daily ops, and weekly reviews.
 
-### Archetype A — `Interrupt Alert` (Real-Time Fault / P0, `<= 80` words, `< 5s` scan)
+**Bilingual Length Budget (EN / ZH)**: Measure mixed EN/ZH digests with the CJK-aware token unit in [docs-spec.md](../../docs/docs-spec.md#token-counting-unit-featuresbudgets--true) (`1` non-CJK whitespace word = `1` token; `1` CJK Unified Ideograph = `1` token) so unspaced Chinese prose is neither undercounted as one word nor compressed past clarity.
+
+### Archetype A — `Interrupt Alert` (Real-Time Fault / P0, `<= 80` EN words / `<= 140` CJK tokens, `< 5s` scan)
 
 Use for crashed jobs, NaN divergence, expired daemon credentials, or verified P0 defects.
 
@@ -30,17 +32,18 @@ Use for crashed jobs, NaN divergence, expired daemon credentials, or verified P0
 - **Inspect**: [<label>](<deep-link>)
 ```
 
-### Archetype B — `Daily Delta Pulse` (Operational Morning Digest, `<= 220` words, `< 30s` scan)
+### Archetype B — `Daily Delta Pulse` (Operational Morning Digest, `<= 220` EN words / `<= 380` CJK tokens, `< 30s` scan)
 
 Smart Brevity layout for contributors checking daily execution status:
 
 ```markdown
 🟡 **Daily Pulse · <Scope/Date>** — <1-line status tally: e.g., 2 runs steady | 1 new P1>
 
-- **One Big Thing**: <single most important milestone, regression, or blocker in the last 24h>.
+- **Window / Cursor**: `<prev-cursor> -> <current-cursor>` *(or `Baseline: <window>` on first run; note any uncollected source)*
+- **One Big Thing**: <single most important milestone, regression, or blocker in the window>.
 - **Why It Matters**: <concrete impact on the active milestone, evaluation, or release window>.
 
-**24h Deltas**
+**Window Deltas**
 - 🔴 **Attention**: `<project_id>` · <new blocker/anomaly> — Owner: <owner> ([details](<link>))
 - 🟢 **Shipped / Crossed**: `<project_id>` · <closed item or step milestone> ([diff/run](<link>))
 - ⚪ **Steady**: <N other projects/runs healthy with zero new blockers>
@@ -48,7 +51,7 @@ Smart Brevity layout for contributors checking daily execution status:
 👉 **Cockpit**: [<Dashboard / Full Log>](<deep-link>)
 ```
 
-### Archetype C — `Weekly Narrative Synthesis` (Advisor / Group Review, `<= 400` words)
+### Archetype C — `Weekly Narrative Synthesis` (Advisor / Group Review, `<= 400` EN words / `<= 700` CJK tokens)
 
 Synthesize research and engineering trajectory by **hypotheses and decisions**, never as a 7-day commit concatenation:
 

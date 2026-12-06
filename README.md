@@ -11,7 +11,7 @@ Language-agnostic engineering harness and provider-agnostic collaboration protoc
 | **Language SDKs** | `sdks/python/` | Python 3.10+ `devcraft-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
 | **Templates** | `templates/` | Unified `.config/devcraft.toml` contract (`devcraft.toml.tmpl`) plus `docs/`, `codebase/`, `env/`, and `collab/` starters |
 | **Agent Skills** | `skills/{docs,codebase,env,collab,research,devcraft}/` | 23 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
-| **Soft Protocols** | `protocols/` | **Human ↔ Agent** reporting & push digests (`human-reporting.md`, `broadcast-digest.md`) and **Agent ↔ Agent** handoffs |
+| **Soft Protocols** | `protocols/` | **Human ↔ Agent** reporting, push digests & technical reports (`communication/{human-reporting,broadcast-digest,technical-report}.md`) and **Agent ↔ Agent** handoffs |
 
 ## Quick Start
 
