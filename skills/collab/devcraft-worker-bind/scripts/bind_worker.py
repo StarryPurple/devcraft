@@ -228,16 +228,12 @@ def validate_worker_dict(data: dict[str, Any]) -> dict[str, Any]:
         raise BindError("human.pushback_style must be 'direct' or 'measured'")
 
     custom_rules = human_raw.get("custom_rules", [])
-    if (
-        not isinstance(custom_rules, list)
-        or len(custom_rules) > 5
-        or not all(
-            isinstance(r, str) and r.strip() and "\n" not in r and "\x00" not in r
-            for r in custom_rules
-        )
+    if not isinstance(custom_rules, list) or not all(
+        isinstance(r, str) and r.strip() and "\n" not in r and "\x00" not in r
+        for r in custom_rules
     ):
         raise BindError(
-            "human.custom_rules must be a list of up to 5 non-empty single-line strings"
+            "human.custom_rules must be a list of non-empty single-line strings"
         )
 
     managed_targets = human_raw.get("managed_targets", [])
@@ -407,8 +403,6 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
         "- Scope guard: If the prompt begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]` (with `Role:` fields), ignore this block and obey the envelope schema."
     )
     body_lines.append(END_MARKER)
-    if len(body_lines) > 15:
-        raise BindError("rendered managed block exceeds 15-line budget")
     return "\n".join(body_lines)
 
 
@@ -669,6 +663,20 @@ def cmd_apply(args: argparse.Namespace) -> int:
             return 0
 
         block = render_managed_block(cfg)
+        custom_rule_count = len(cfg["human"]["custom_rules"])
+        if custom_rule_count > 5:
+            print(
+                f"warning: human.custom_rules has {custom_rule_count} rules "
+                "(recommended <= 5 to keep per-session context compact)",
+                file=sys.stderr,
+            )
+        block_line_count = len(block.splitlines())
+        if block_line_count > 15:
+            print(
+                f"warning: rendered managed block is {block_line_count} lines "
+                "(recommended <= 15 lines for compact global instruction files)",
+                file=sys.stderr,
+            )
         codex_agents = resolve_codex_home() / "AGENTS.md"
         codex_override = resolve_codex_home() / "AGENTS.override.md"
 

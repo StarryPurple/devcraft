@@ -1163,6 +1163,48 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
             self.assertFalse(profile_path.exists())
 
+            # 11. Exceeding recommended custom_rules (>5) and managed block lines (>15) warns instead of rejecting.
+            many_rules = ", ".join(
+                f'"Rule {i}: keep output crisp."' for i in range(1, 11)
+            )
+            many_rules_toml = sample_worker_toml.replace(
+                'custom_rules = ["Always show trade-offs before destructive migrations."]',
+                f"custom_rules = [{many_rules}]",
+            )
+            res_many = subprocess.run(
+                [
+                    sys.executable,
+                    str(bind_script),
+                    "apply",
+                    "--stdin",
+                    "--target",
+                    str(claude_md),
+                ],
+                input=many_rules_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_many.returncode, 0, msg=res_many.stderr)
+            self.assertIn("warning: human.custom_rules has 10 rules", res_many.stderr)
+            self.assertIn(
+                "warning: rendered managed block is 16 lines", res_many.stderr
+            )
+            probe_many = subprocess.run(
+                [sys.executable, str(bind_script), "probe", "--json"],
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(probe_many.stdout)["status"], "configured")
+            self.assertIn(
+                "Rule 10: keep output crisp.", claude_md.read_text(encoding="utf-8")
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

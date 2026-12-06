@@ -4,7 +4,7 @@ description: "Explicitly enter Socratic pre-design disambiguation mode: inspect 
 disable-model-invocation: true
 ---
 
-# Socratic Design Disambiguation (`dialog-grill`)
+# Stepwise Design Disambiguation (`dialog-grill`)
 
 Resolve ambiguous requirements and hidden architectural trade-offs with the human worker **one decision at a time** before drafting code or plans. Follow `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/communication/human-reporting.md` and honor `${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}/worker.toml` if readable (never run setup questionnaires if absent).
 

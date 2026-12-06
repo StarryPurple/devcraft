@@ -5,7 +5,7 @@ Verified client integration mechanics for mounting Set A human-reporting prefere
 ## Dual-Track Delivery Rules
 
 1. **Keep canonical protocol prose in `../communication/` and `../collaboration/`**: client files never duplicate full protocol documents.
-2. **Track 1 — Foreground Human Managed Block (`<=15` lines)**:
+2. **Track 1 — Foreground Human Managed Block (recommended `<=15` lines; soft warning above)**:
    - Written **only** by explicit `devcraft-worker-bind` invocation into user-selected global instruction files using idempotent markers `<!-- begin:devcraft-human -->` and `<!-- end:devcraft-human -->`.
    - Contains only rendered `[human]` preferences (`worker.toml`) plus the `[DEVCRAFT-RELAY-ENVELOPE]` scope exemption line; never includes `[runners]` or multi-agent orchestration rules.
    - Recorded in `worker.toml` (`managed_targets`) before each target write so `devcraft-worker-bind --unbind` strips owned blocks cleanly while preserving all surrounding user text.

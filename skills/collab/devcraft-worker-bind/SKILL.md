@@ -31,12 +31,12 @@ Present detected CLIs concisely, then confirm:
    - Preferred conversation language and identifier rule (`en-literal` vs. `localized`).
    - Default verbosity (`concise` | `balanced` | `detailed`) and pushback directness (`direct` | `measured`).
    - Graded autonomy (`[human.autonomy]`: `read_and_test`, `code_edits`, `destructive_or_git` as `auto` or `confirm`).
-   - Up to 5 short personal rules (`custom_rules`), or opt out (`--disable` records `status = "disabled"` so no future prompt nags).
+   - Short personal rules (`custom_rules`, recommended `<=5`; exceeding warns on stderr rather than rejecting), or opt out (`--disable` records `status = "disabled"` so no future prompt nags).
 2. **Multi-agent runner & role bindings (`[runners]`, `[roles]`)**:
    - Map installed CLIs to `model_family` (`openai`, `anthropic`, `google`, `other`), read-only flags, and optional 1-line `counter_bias`.
    - Select `preferred_reviewers`, `preferred_council`, `preferred_workers`, `max_parallel_workers` (1–3), and `worktree_root`.
 3. **Optional client managed blocks**:
-   - Confirm which user-level global instruction files (if any) should receive the `<=15`-line `<!-- begin:devcraft-human -->` block. Warn if `AGENTS.override.md` is non-empty in `CODEX_HOME`.
+   - Confirm which user-level global instruction files (if any) should receive the `<!-- begin:devcraft-human -->` block (recommended `<=15` lines; exceeding warns on stderr). Warn if `AGENTS.override.md` is non-empty in `CODEX_HOME`.
 
 ### 3. Apply or Unbind Deterministically
 

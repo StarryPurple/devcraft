@@ -14,11 +14,11 @@ Resolve shared protocol files from `DEVCRAFT_ROOT="${DEVCRAFT_HOME:-$HOME/.local
 | **Push Alert / Daily Pulse / Weekly Digest / Radar** | `$DEVCRAFT_ROOT/protocols/communication/broadcast-digest.md` | Asynchronous chat/bot updates (`Archetype A/B/C/D`, 日报, 组会周报, 论文雷达). |
 | **Standalone Technical / Research Report** | `$DEVCRAFT_ROOT/protocols/communication/technical-report.md` | Advisor progress report, experiment ablation, benchmark comparison, or root-cause audit requiring tables, methods, and limitations. |
 
-## Default 1-on-1 Sign-Off Sections (`human-reporting.md`)
+## Default 1-on-1 Sign-Off Sections (`human-reporting.md`; localize headings to target language)
 
-1. **Verdict / Current State**: 1–2 sentences stating the decision recommendation or completion status.
-2. **Verified Evidence**: exact commands executed, exit codes, and `path:line` facts confirmed in this session.
-3. **Unverified / Assumed Scope**: anything inferred statically, blocked by sandbox/environment limits, or deferred.
+1. **Verdict / Current State**: 1–2 sentences stating the decision recommendation or completion status (unmodified on the expected side).
+2. **Verified Scope**: accountable verification boundary and key completed deliverables with semantic links (omit routine exit codes, file counts, and per-test passed tallies; reserve exact counts for failures/skips or benchmark results).
+3. **Unverified / Assumed Scope**: anything inferred statically, blocked by environment limits, deferred, or 1–2 highest-uncertainty / most fragile points.
 4. **Trade-Offs & Rejected Options** *(when choosing a design)*: `Option | Verdict | Concrete Failure Mode / Cost`.
 5. **Open Human Decisions** *(omit if none)*: exact decision needed next.
 
