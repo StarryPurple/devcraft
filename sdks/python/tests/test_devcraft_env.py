@@ -129,9 +129,18 @@ class TestContractAndDotenv(unittest.TestCase):
             ("schema_version = 1.0\n[env.resources]\n", "BE001"),
             ("schema_version = true\n[env.resources]\n", "BE001"),
             ('schema_version = 1\nextra = "nope"\n[env.resources]\n', "BE002"),
-            ('schema_version = 1\n[human]\nlanguage = "zh-CN"\n[env.resources]\n', "BE002"),
-            ('schema_version = 1\n[runners.codex]\ncommand = "codex"\n[env.resources]\n', "BE002"),
-            ('schema_version = 1\n[roles]\nmax_parallel_workers = 2\n[env.resources]\n', "BE002"),
+            (
+                'schema_version = 1\n[human]\nlanguage = "zh-CN"\n[env.resources]\n',
+                "BE002",
+            ),
+            (
+                'schema_version = 1\n[runners.codex]\ncommand = "codex"\n[env.resources]\n',
+                "BE002",
+            ),
+            (
+                "schema_version = 1\n[roles]\nmax_parallel_workers = 2\n[env.resources]\n",
+                "BE002",
+            ),
             ("schema_version = 1\n[docs]\nkit_version = '0.2.0'\n", "BE002"),
             (
                 'schema_version = 1\n[env.resources.m]\ntype = ["directory"]\nrequired = true\nsensitive = false\n',
@@ -190,7 +199,9 @@ class TestContractAndDotenv(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertEqual(
-                devcraft_env.main(["validate-contract", "--repo-root", str(docs_only_repo)]),
+                devcraft_env.main(
+                    ["validate-contract", "--repo-root", str(docs_only_repo)]
+                ),
                 0,
             )
 
@@ -343,7 +354,9 @@ class TestHeterogeneousResolutionAndProfiles(unittest.TestCase):
                     profile_name="alice",
                     env={
                         "OPENAI_API_KEY": "ambient-should-not-shadow",
-                        "DEVCRAFT_ENV_PROFILE_FILE": str(tmp_path / "wrong-profile.toml"),
+                        "DEVCRAFT_ENV_PROFILE_FILE": str(
+                            tmp_path / "wrong-profile.toml"
+                        ),
                     },
                 )
                 report_a = alice_resolver.doctor(check_git=False)
@@ -717,7 +730,14 @@ class TestCoexistenceFixtures(unittest.TestCase):
                 else sdk_src
             )
             val_proc = subprocess.run(
-                [sys.executable, "-m", "devcraft_env", "validate-contract", "--repo-root", str(repo)],
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "validate-contract",
+                    "--repo-root",
+                    str(repo),
+                ],
                 env=sdk_env,
                 capture_output=True,
                 text=True,
@@ -726,7 +746,15 @@ class TestCoexistenceFixtures(unittest.TestCase):
             self.assertEqual(val_proc.returncode, 0, msg=val_proc.stderr)
 
             doc_proc = subprocess.run(
-                [sys.executable, "-m", "devcraft_env", "doctor", "--repo-root", str(repo), "--json"],
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "doctor",
+                    "--repo-root",
+                    str(repo),
+                    "--json",
+                ],
                 env=sdk_env,
                 capture_output=True,
                 text=True,

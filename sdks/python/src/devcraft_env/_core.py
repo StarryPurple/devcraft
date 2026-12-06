@@ -280,9 +280,7 @@ def find_contract_path(repo_root: Path) -> Path:
     )
 
 
-def load_contract(
-    contract_path: Path, *, allow_missing_env: bool = False
-) -> Contract:
+def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Contract:
     data = _load_structured_file(contract_path)
 
     version = data.get("schema_version")
@@ -340,11 +338,15 @@ def load_contract(
         if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
             raise DevcraftEnvError("BE002", "invalid resource id in contract")
         if not isinstance(entry, dict):
-            raise DevcraftEnvError("BE002", f"resource {res_id} must be a table", res_id)
+            raise DevcraftEnvError(
+                "BE002", f"resource {res_id} must be a table", res_id
+            )
 
         unknown_fields = set(entry) - ALLOWED_RESOURCE_KEYS
         if unknown_fields:
-            raise DevcraftEnvError("BE002", f"unknown field on resource {res_id}", res_id)
+            raise DevcraftEnvError(
+                "BE002", f"unknown field on resource {res_id}", res_id
+            )
 
         res_type = entry.get("type")
         if not isinstance(res_type, str) or res_type not in ALLOWED_RESOURCE_TYPES:
@@ -1486,7 +1488,9 @@ class Resolver:
             return path_val
 
         raise DevcraftEnvError(
-            "BE002", f"{resource_id}: unsupported strategy {binding.strategy}", resource_id
+            "BE002",
+            f"{resource_id}: unsupported strategy {binding.strategy}",
+            resource_id,
         )
 
     def get_string(self, resource_id: str) -> str | None:

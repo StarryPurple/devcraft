@@ -15,7 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LIT_SCRIPT = REPO_ROOT / "skills" / "research" / "lit-scout" / "scripts" / "lit_query.py"
+LIT_SCRIPT = (
+    REPO_ROOT / "skills" / "research" / "lit-scout" / "scripts" / "lit_query.py"
+)
 
 spec = importlib.util.spec_from_file_location("lit_query", LIT_SCRIPT)
 assert spec is not None and spec.loader is not None
@@ -59,7 +61,15 @@ class TestLitScoutHelper(unittest.TestCase):
                 mock.patch.object(lit_query, "_http_get", return_value=SAMPLE_ATOM),
             ):
                 rc = lit_query.main(
-                    ["arxiv", "--query", "ti:diffusion policy", "--max-results", "5", "--out", str(out_file)]
+                    [
+                        "arxiv",
+                        "--query",
+                        "ti:diffusion policy",
+                        "--max-results",
+                        "5",
+                        "--out",
+                        str(out_file),
+                    ]
                 )
             self.assertEqual(rc, 0)
             payload = json.loads(out_file.read_text(encoding="utf-8"))
@@ -67,7 +77,8 @@ class TestLitScoutHelper(unittest.TestCase):
             p = payload["papers"][0]
             self.assertEqual(p["arxiv_id"], "2303.04137v4")
             self.assertEqual(
-                p["title"], "Diffusion Policy: Visuomotor Policy Learning via Action Diffusion"
+                p["title"],
+                "Diffusion Policy: Visuomotor Policy Learning via Action Diffusion",
             )
             self.assertEqual(p["authors"], ["Cheng Chi", "Shuran Song"])
             self.assertEqual(p["primary_category"], "cs.RO")
@@ -88,7 +99,9 @@ class TestLitScoutHelper(unittest.TestCase):
             sym_stamp = tmp_path / "priv" / "sym.stamp"
             sym_stamp.symlink_to(real_file)
             with self.assertRaises(OSError):
-                lit_query._respect_arxiv_rate_limit(stamp_path=sym_stamp, min_interval=0.1)
+                lit_query._respect_arxiv_rate_limit(
+                    stamp_path=sym_stamp, min_interval=0.1
+                )
             self.assertEqual(real_file.read_text(encoding="utf-8"), "keep")
 
     def test_sici_doi_balanced_parens_and_clean_cli_errors(self) -> None:
@@ -103,7 +116,9 @@ class TestLitScoutHelper(unittest.TestCase):
         err_buf = io.StringIO()
         with (
             mock.patch.object(lit_query, "_respect_arxiv_rate_limit"),
-            mock.patch.object(lit_query, "_http_get", side_effect=OSError("network down")),
+            mock.patch.object(
+                lit_query, "_http_get", side_effect=OSError("network down")
+            ),
             mock.patch("sys.stderr", err_buf),
         ):
             rc = lit_query.main(["arxiv", "--query", "vla"])
@@ -129,7 +144,9 @@ class TestLitScoutHelper(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_file = Path(tmp) / "hf.json"
             with mock.patch.object(lit_query, "_http_get", return_value=hf_payload):
-                rc = lit_query.main(["hf-papers", "--daily", "--limit", "5", "--out", str(out_file)])
+                rc = lit_query.main(
+                    ["hf-papers", "--daily", "--limit", "5", "--out", str(out_file)]
+                )
             self.assertEqual(rc, 0)
             data = json.loads(out_file.read_text(encoding="utf-8"))
             self.assertEqual(data["count"], 1)
@@ -187,12 +204,21 @@ class TestLitScoutHelper(unittest.TestCase):
             self.assertEqual(rc_ok, 0)
             verified = json.loads(out_ok.read_text(encoding="utf-8"))
             self.assertTrue(verified["ok"])
-            self.assertEqual([r["status"] for r in verified["results"]], ["VERIFIED"] * 3)
+            self.assertEqual(
+                [r["status"] for r in verified["results"]], ["VERIFIED"] * 3
+            )
             self.assertEqual(verified["results"][2]["title"], "Zenodo Robotics Dataset")
 
             out_fail = Path(tmp) / "verify_fail.json"
             rc_fail = lit_query.main(
-                ["verify", "arXiv:9999.99999", "10.9999/missing", "bad-id", "--out", str(out_fail)]
+                [
+                    "verify",
+                    "arXiv:9999.99999",
+                    "10.9999/missing",
+                    "bad-id",
+                    "--out",
+                    str(out_fail),
+                ]
             )
             self.assertEqual(rc_fail, 1)
             failed = json.loads(out_fail.read_text(encoding="utf-8"))

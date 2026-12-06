@@ -51,7 +51,11 @@ class CheckResult:
 def _load_toml(path: Path, allowed_keys: set[str]) -> dict[str, Any]:
     with path.open("rb") as fh:
         data = tomllib.load(fh)
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
+    if (
+        not isinstance(data, dict)
+        or type(data.get("schema_version")) is not int
+        or data["schema_version"] != 1
+    ):
         raise ValueError(f"BE001 invalid schema_version in {path.name}")
     unknown = set(data) - allowed_keys
     if unknown:

@@ -113,11 +113,14 @@ def parse_arxiv_atom(xml_bytes: bytes) -> list[dict[str, Any]]:
                 "title": title,
                 "authors": [a for a in authors if a],
                 "published": _clean_ws(entry.findtext("a:published", "", ATOM_NS))[:10],
-                "primary_category": prim.attrib.get("term", "") if prim is not None else "",
+                "primary_category": prim.attrib.get("term", "")
+                if prim is not None
+                else "",
                 "abs_url": raw_id,
                 "pdf_url": pdf_url,
                 "doi": _clean_ws(entry.findtext("arxiv:doi", "", ATOM_NS)) or None,
-                "comment": _clean_ws(entry.findtext("arxiv:comment", "", ATOM_NS)) or None,
+                "comment": _clean_ws(entry.findtext("arxiv:comment", "", ATOM_NS))
+                or None,
                 "summary": _clean_ws(entry.findtext("a:summary", "", ATOM_NS)),
             }
         )
@@ -125,7 +128,11 @@ def parse_arxiv_atom(xml_bytes: bytes) -> list[dict[str, Any]]:
 
 
 def query_arxiv(
-    *, query: str = "", id_list: str = "", max_results: int = 10, sort_by: str = "relevance"
+    *,
+    query: str = "",
+    id_list: str = "",
+    max_results: int = 10,
+    sort_by: str = "relevance",
 ) -> list[dict[str, Any]]:
     _respect_arxiv_rate_limit()
     params: dict[str, str] = {"max_results": str(max(1, min(max_results, 50)))}
@@ -139,12 +146,16 @@ def query_arxiv(
     return parse_arxiv_atom(_http_get(url))
 
 
-def query_hf_papers(*, query: str = "", daily: bool = False, limit: int = 15) -> list[dict[str, Any]]:
+def query_hf_papers(
+    *, query: str = "", daily: bool = False, limit: int = 15
+) -> list[dict[str, Any]]:
     cap = max(1, min(limit, 50))
     if daily or not query:
         url = "https://huggingface.co/api/daily_papers"
     else:
-        url = "https://huggingface.co/api/papers/search?" + urllib.parse.urlencode({"q": query})
+        url = "https://huggingface.co/api/papers/search?" + urllib.parse.urlencode(
+            {"q": query}
+        )
     raw_items = json.loads(_http_get(url).decode("utf-8"))
     if not isinstance(raw_items, list):
         raise ValueError("unexpected HF Papers API response (expected JSON array)")
@@ -158,12 +169,16 @@ def query_hf_papers(*, query: str = "", daily: bool = False, limit: int = 15) ->
             {
                 "arxiv_id": pid,
                 "title": _clean_ws(str(p.get("title") or item.get("title") or "")),
-                "published": str(p.get("publishedAt") or item.get("publishedAt") or "")[:10],
+                "published": str(p.get("publishedAt") or item.get("publishedAt") or "")[
+                    :10
+                ],
                 "upvotes": int(p.get("upvotes") or item.get("upvotes") or 0),
                 "github_repo": p.get("githubRepo") or item.get("githubRepo"),
                 "github_stars": p.get("githubStars") or item.get("githubStars"),
                 "url": f"https://huggingface.co/papers/{pid}",
-                "summary": _clean_ws(str(p.get("ai_summary") or p.get("summary") or "")),
+                "summary": _clean_ws(
+                    str(p.get("ai_summary") or p.get("summary") or "")
+                ),
             }
         )
     return out
@@ -182,9 +197,19 @@ def verify_identifier(raw: str) -> dict[str, Any]:
         except urllib.error.HTTPError as exc:
             code = exc.code
             exc.close()
-            return {"input": raw, "kind": "arxiv", "status": "ERROR", "detail": f"HTTP {code}"}
+            return {
+                "input": raw,
+                "kind": "arxiv",
+                "status": "ERROR",
+                "detail": f"HTTP {code}",
+            }
         except Exception as exc:
-            return {"input": raw, "kind": "arxiv", "status": "ERROR", "detail": str(exc)}
+            return {
+                "input": raw,
+                "kind": "arxiv",
+                "status": "ERROR",
+                "detail": str(exc),
+            }
         if not hits:
             return {"input": raw, "kind": "arxiv", "status": "NOT_FOUND"}
         h = hits[0]
@@ -204,7 +229,9 @@ def verify_identifier(raw: str) -> dict[str, Any]:
         doi = _strip_doi_punct(m_doi.group(1))
         enc = urllib.parse.quote(doi, safe="")
         try:
-            payload = json.loads(_http_get(f"https://api.crossref.org/works/{enc}").decode("utf-8"))
+            payload = json.loads(
+                _http_get(f"https://api.crossref.org/works/{enc}").decode("utf-8")
+            )
             msg = payload.get("message", {})
             titles = msg.get("title") or []
             issued = (msg.get("issued", {}).get("date-parts") or [[None]])[0][0]
@@ -226,7 +253,12 @@ def verify_identifier(raw: str) -> dict[str, Any]:
             code = exc.code
             exc.close()
             if code != 404:
-                return {"input": raw, "kind": "doi", "status": "ERROR", "detail": f"HTTP {code}"}
+                return {
+                    "input": raw,
+                    "kind": "doi",
+                    "status": "ERROR",
+                    "detail": f"HTTP {code}",
+                }
             try:
                 oa_url = f"https://api.openalex.org/works/https://doi.org/{enc}"
                 oa = json.loads(_http_get(oa_url).decode("utf-8"))
@@ -239,7 +271,9 @@ def verify_identifier(raw: str) -> dict[str, Any]:
                     "kind": "doi",
                     "status": "VERIFIED",
                     "id": doi,
-                    "title": _clean_ws(str(oa.get("display_name") or oa.get("title") or "")),
+                    "title": _clean_ws(
+                        str(oa.get("display_name") or oa.get("title") or "")
+                    ),
                     "year": str(oa.get("publication_year") or ""),
                     "authors": [a for a in authors if a],
                     "url": f"https://doi.org/{doi}",
@@ -249,9 +283,19 @@ def verify_identifier(raw: str) -> dict[str, Any]:
                 oa_exc.close()
                 if oa_code == 404:
                     return {"input": raw, "kind": "doi", "status": "NOT_FOUND"}
-                return {"input": raw, "kind": "doi", "status": "ERROR", "detail": f"HTTP {oa_code}"}
+                return {
+                    "input": raw,
+                    "kind": "doi",
+                    "status": "ERROR",
+                    "detail": f"HTTP {oa_code}",
+                }
             except Exception as oa_err:
-                return {"input": raw, "kind": "doi", "status": "ERROR", "detail": str(oa_err)}
+                return {
+                    "input": raw,
+                    "kind": "doi",
+                    "status": "ERROR",
+                    "detail": str(oa_err),
+                }
         except Exception as exc:
             return {"input": raw, "kind": "doi", "status": "ERROR", "detail": str(exc)}
 
@@ -271,7 +315,9 @@ def _emit(payload: dict[str, Any], out_path: str | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="lit_query.py", description="Keyless literature query helper")
+    ap = argparse.ArgumentParser(
+        prog="lit_query.py", description="Keyless literature query helper"
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p_ax = sub.add_parser("arxiv", help="Search or fetch metadata from arXiv Atom API")
@@ -279,17 +325,23 @@ def main(argv: list[str] | None = None) -> int:
     p_ax.add_argument("--id-list", default="")
     p_ax.add_argument("--max-results", type=int, default=10)
     p_ax.add_argument(
-        "--sort-by", choices=["relevance", "submittedDate", "lastUpdatedDate"], default="relevance"
+        "--sort-by",
+        choices=["relevance", "submittedDate", "lastUpdatedDate"],
+        default="relevance",
     )
     p_ax.add_argument("--out", default=None)
 
-    p_hf = sub.add_parser("hf-papers", help="Query Hugging Face Daily or Indexed Papers")
+    p_hf = sub.add_parser(
+        "hf-papers", help="Query Hugging Face Daily or Indexed Papers"
+    )
     p_hf.add_argument("--query", default="")
     p_hf.add_argument("--daily", action="store_true")
     p_hf.add_argument("--limit", type=int, default=15)
     p_hf.add_argument("--out", default=None)
 
-    p_vf = sub.add_parser("verify", help="Verify arXiv IDs or DOIs against authoritative APIs")
+    p_vf = sub.add_parser(
+        "verify", help="Verify arXiv IDs or DOIs against authoritative APIs"
+    )
     p_vf.add_argument("identifiers", nargs="+")
     p_vf.add_argument("--out", default=None)
 
@@ -307,8 +359,13 @@ def main(argv: list[str] | None = None) -> int:
             _emit({"source": "arxiv", "count": len(papers), "papers": papers}, args.out)
             return 0
         if args.cmd == "hf-papers":
-            papers = query_hf_papers(query=args.query, daily=args.daily, limit=args.limit)
-            _emit({"source": "hf-papers", "count": len(papers), "papers": papers}, args.out)
+            papers = query_hf_papers(
+                query=args.query, daily=args.daily, limit=args.limit
+            )
+            _emit(
+                {"source": "hf-papers", "count": len(papers), "papers": papers},
+                args.out,
+            )
             return 0
 
         results = [verify_identifier(ident) for ident in args.identifiers]
@@ -320,7 +377,13 @@ def main(argv: list[str] | None = None) -> int:
         exc.close()
         print(f"lit_query: error: HTTP {code} ({reason})", file=sys.stderr)
         return 1
-    except (urllib.error.URLError, TimeoutError, ET.ParseError, ValueError, OSError) as exc:
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        ET.ParseError,
+        ValueError,
+        OSError,
+    ) as exc:
         print(f"lit_query: error: {exc}", file=sys.stderr)
         return 1
 
