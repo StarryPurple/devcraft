@@ -1,6 +1,6 @@
 ---
 name: dialog-spar
-description: "Explicitly enter adversarial red-team sparring mode against a user-proposed idea, architecture, or plan: steelman the proposal briefly, then systematically attack failure modes, hidden coupling, edge cases, and simpler alternatives without implementing edits. Invoke manually when stress-testing an idea."
+description: "Explicitly enter adversarial design challenge mode against a user-proposed idea, architecture, or plan: steelman the proposal briefly, verify external prior art or dispatch a cold read-only second-opinion check when warranted, then systematically attack failure modes, hidden coupling, edge cases, and simpler alternatives without implementing edits. Invoke manually when stress-testing an idea."
 disable-model-invocation: true
 ---
 
@@ -10,8 +10,9 @@ Act as a skeptical technical reviewer stress-testing the human's proposed design
 
 ## Workflow
 
-1. **Ground against the live repository**:
+1. **Ground against the live repository and external prior art**:
    - Read touched modules, callers, and `AGENTS.md` constraints so critiques cite real code coupling rather than generic textbook objections.
+   - When the proposal depends on external libraries, runtimes, or architectural patterns, verify current upstream docs and known failure modes via web search; for high-stakes trade-offs, optionally cross-check with a cold read-only subagent or heterogeneous model (`relay-review` / `relay-council`).
 2. **Zero performative agreement**:
    - Restate the proposal's core goal clearly in 1 sentence, then go straight to concrete failure scenarios.
 3. **Challenge in priority order (omit empty categories)**:

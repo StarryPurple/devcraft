@@ -1,11 +1,11 @@
 ---
 name: relay-council
-description: "Fan out a complex architecture trade-off, root-cause diagnosis, or codebase investigation to 2-3 independent cold read-only models in parallel with zero peer cross-talk, then synthesize verified consensus vs. divergence against live repository code."
+description: "Fan out a pre-design architecture trade-off, root-cause diagnosis, or codebase investigation to 2-3 independent cold read-only models in parallel with zero peer cross-talk, then synthesize verified consensus vs. divergence against live repository code."
 ---
 
 # Independent Blind Multi-Model Council (`relay-council`)
 
-Gather genuinely independent perspectives on hard architectural trade-offs or elusive root-cause bugs without multi-round debate groupthink. Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/council-template.md](references/council-template.md).
+Gather genuinely independent perspectives on hard architectural trade-offs (including **pre-implementation design discussions** as well as post-hoc debugging) without multi-round debate groupthink. Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/council-template.md](references/council-template.md).
 
 ## Workflow
 
