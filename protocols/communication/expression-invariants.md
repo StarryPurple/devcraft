@@ -1,0 +1,34 @@
+# Expression Invariants (`protocols/communication/expression-invariants.md`)
+
+Shared content-and-expression baseline for all `devcraft` communication surfaces. This document governs **how meaning is projected to a receiver and rendered for a medium**, kept strictly orthogonal to **file architecture, repository topology, and lifecycle gates** (`docs/docs-spec.md`, `.config/devcraft.toml`).
+
+## Two-Axis Separation
+
+| Axis | Canonical Owner | Governs |
+| :--- | :--- | :--- |
+| **File Architecture & Lifecycle** | `docs` / `codebase` / `env` pillars, `.config/devcraft.toml`, `gates/` | Where files live, canonical ownership, directory lifecycles, link/anchor integrity, SHA-256 sealing, i18n pairing, budgets, and secret/ignore boundaries. |
+| **Content & Expression** | This file + surface protocols (`protocols/`) + writing skills (`prose-standard`, `presentation-standard`) | Audience cognitive projection, net uncertainty reduction, positive anchoring, medium-specific visual hierarchy, and authority boundaries. |
+
+Repository storage plumbing (internal file trees, gate IDs, tier labels, raw commit SHAs) belongs to the architecture axis and stays out of human-facing content channels unless repository governance itself is the topic.
+
+## Five Core Invariants
+
+1. **Net Uncertainty Reduction**:
+   - Every phrase earns its slot by lowering the receiver's decision entropy.
+   - Omit zero-gain verbal signposts (`Conclusion:`, `In summary:`, `一句话总结`) when visual position (opening line, paragraph lead, heading) already locates emphasis.
+   - Omit ungrounded superlatives (`most`, `best`, `always`, `最`, `绝对`) unless stating a verifiable ordering over an explicit bounded set.
+   - State positive claims directly; retain `not A, but B` (`不是 A，而是 B`) only when `A` is active in prior discourse and needs explicit overwrite, or when subsequent prose must reference `A`.
+2. **Positive Anchoring With Scoped Boundaries**:
+   - Prefer positive classification (`Y is X`) over open-ended negative ban-lists: a positive archetype transfers an entire bundle of invariants at once.
+   - Bound over-inheritance from positive analogies in one of two ways: intersect two familiar references so only shared structure transfers, or anchor positively and add minimal targeted exclusions for properties that do not apply.
+3. **Audience-Prior Projection & Scope Discipline**:
+   - Project internal agent state onto the receiver's active reference frame rather than serializing raw logs, exhaustive tables, or unanchored internal metrics.
+   - Preserve concrete named concepts and mechanisms that carry real explanatory weight; collapse implementation noise behind drill-down until requested.
+   - Expanding into adjacent domains or adding extra examples carries an upfront uncertainty penalty; expand only when the added domain yields actionable value that outweighs the wider search space.
+4. **Medium-Aware Visual Rendering & Channel Isolation**:
+   - Encode text for the target rendered medium, accounting for both spatial layout and continuous typographic attributes (weight, contrast, grouping).
+   - **Markdown reports & specs**: use headings, nested lists, and selective bold anchors to reinforce parallel enumerations and hierarchy trees; keep cohesive facets of one unified object inline (for example with Chinese `、` or compact parallel phrases).
+   - **Slides & narrative surfaces**: keep serialization and composition scaffolding (bullet prefixes, colon labels, markup tags) out of visible semantic slots such as titles, subtitles, and captions.
+5. **Authority Binary (Commit or Abstain)**:
+   - When authorization and verified evidence suffice, decide and execute firmly without hedging.
+   - Outside that boundary, deliver the minimal facts required for the human decision and stop—omit tentative steering or unsolicited trailing offers.

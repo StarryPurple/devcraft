@@ -33,7 +33,7 @@ Present detected CLIs concisely, then confirm:
    - Graded autonomy (`[human.autonomy]`: `read_and_test`, `code_edits`, `destructive_or_git` as `auto` or `confirm`).
    - Short personal rules (`custom_rules`, recommended `<=5`; exceeding warns on stderr rather than rejecting), or opt out (`--disable` records `status = "disabled"` so no future prompt nags).
 2. **Multi-agent runner & role bindings (`[runners]`, `[roles]`)**:
-   - Map installed CLIs to `model_family` (`openai`, `anthropic`, `google`, `other`), read-only flags, and optional 1-line `counter_bias`.
+   - Map installed CLIs to `model_family` (`openai`, `anthropic`, `google`, `other`), read-only flags, and optional 1-line `counter_bias` (see `$DEVCRAFT_HOME/protocols/collaboration/model-profiles.md` for positive-anchored templates; start empty until an observable failure mode recurs).
    - Select `preferred_reviewers`, `preferred_council`, `preferred_workers`, `max_parallel_workers` (1–3), and `worktree_root`.
 3. **Optional client managed blocks**:
    - Confirm which user-level global instruction files (if any) should receive the `<!-- begin:devcraft-human -->` block (recommended `<=15` lines; exceeding warns on stderr). Warn if `AGENTS.override.md` is non-empty in `CODEX_HOME`.

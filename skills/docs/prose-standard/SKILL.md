@@ -5,22 +5,24 @@ description: "Write, audit, restore, or trim technical documentation, Agent Note
 
 # Prose Standard and Anti-Slop Discipline (`prose-standard`)
 
-Write enough to preserve the exact contract, then remove reasoning transcripts, repetition, hype, and defensive filler. Read [references/recall-batteries.md](references/recall-batteries.md) for advisory EN/ZH probe patterns and [references/examples.md](references/examples.md) for before/after calibration.
+Write enough to preserve the exact contract, then remove reasoning transcripts, repetition, hype, and defensive filler. Shared first-principles expression rules live in `$DEVCRAFT_HOME/protocols/communication/expression-invariants.md`; read [references/recall-batteries.md](references/recall-batteries.md) for advisory EN/ZH probe patterns and [references/examples.md](references/examples.md) for before/after calibration.
 
 ## Scope and exclusions
 
+- **Content vs. file-architecture boundary**: this skill governs **expression quality on repository retrieval surfaces** (READMEs, technical docs, Agent Notes, code comments). File topology, directory lifecycles, links, and seals are enforced separately by `.config/devcraft.toml [docs]` and the repo's deterministic gate; external stakeholder reports and slide decks belong to `presentation-standard`.
 - Require an explicit target scope (files or directories); do not silently audit the whole repository unless requested.
 - Never edit or audit `vendor/`, `node_modules/`, `.agents/notes/archived/`, concluded `.agents/records/<study-id>/`, or `submodule_shared=` / `submodule_external=` paths.
 - Audit tasks report findings without editing; write/fix tasks apply clear changes.
 
-## Six structural rules (retrieval surface first)
+## Structural & expression rules (retrieval surface first)
 
-1. **Retrieval surface, not an essay**: open every section with the answer, command, or inventory; put context and rationale after.
+1. **Retrieval surface at line-start**: open every section directly with the answer, command, or inventory; omit redundant signposts (`Conclusion:`, `Summary:`, `一句话总结`) and place context after.
 2. **One job per slot**: one fact per sentence; list intros only announce the list; one lookup target per section.
 3. **Inventory, then expand**: list every item in one line first, then expand each in its own unit below.
 4. **Place first, meaning second**: name files, paths, flags, and commands before glossing their concept.
 5. **One canonical home per fact**: state each fact in its owning tier (`docs/AGENTS.md`) and link everywhere else.
-6. **Scan anchors for load-bearing facts**: place commands, options, constraints, and failure modes on code fences, `**Term**: fact` bullets, numbered bold lead-ins, tables, or file trees—never buried mid-paragraph.
+6. **Match visual weight to conceptual topology**: use headings, code fences, tables, nested lists, and selective `**Term**: fact` bold anchors for independent lookup items and hierarchy trees; keep cohesive facets of one unified object inline (e.g., Chinese `、` or compact parallel phrases).
+7. **Positive anchoring & bounded claims**: prefer positive definitions (with targeted exclusions where needed) over sprawling negative lists; retain `not A, but B` (`不是 A，而是 B`) only when overwriting an active prior claim or anchoring a downstream reference; omit ungrounded superlatives (`most`, `best`, `最`, `绝对`) unless ordered over an explicit bounded set.
 
 ## Complete-proposition preservation
 

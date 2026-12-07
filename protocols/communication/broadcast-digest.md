@@ -14,6 +14,15 @@ Unlike interactive 1-on-1 replies ([human-reporting.md](human-reporting.md), whe
 
 ---
 
+## Single Source, Dual Projection (Human Digest vs. Agent State)
+
+Separate **machine state** from **human group messages** without maintaining two independent reporting pipelines or posting two daily reports into the same chat channel (per [expression-invariants.md](expression-invariants.md)):
+
+- **Canonical Machine State Snapshot (Agent-Facing)**: collectors and monitoring bots write one structured snapshot (JSON, YAML, database table, or versioned state artifact) containing lossless pointers: `project_id`, `status` (`healthy` | `degraded` | `blocked` | `done`), `ref_or_sha`, `window`, `coverage`, `metrics`, `blockers`, `owner`, `next_action`, `evidence_path`, and `updated_at`. Downstream agents read this snapshot directly rather than parsing chat prose.
+- **Unidirectional Human Projection (Channel-Facing)**: render **one** compact digest into the human work group from the snapshot using the archetypes below. If another bot listens to the group stream to trigger follow-ups, attach a single bottom pointer (deep link or `snapshot_id` in the `Cockpit` line) so the bot fetches the structured snapshot directly.
+
+---
+
 ## Four Standard Broadcast Archetypes
 
 Select the archetype matching the trigger and audience; never use one generic template across real-time alerts, daily ops, and weekly reviews.

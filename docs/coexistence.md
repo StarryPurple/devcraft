@@ -13,9 +13,16 @@
 | **Git hooks & CI** | Optional `docs-check` hook after formatters | Owns hook runner ordering (formatters before read-only checks) | Static `env-validate` hook only; **never** wire machine-local `env-doctor` into CI/hooks | **Never** wire worker-local state or live literature queries into repo hooks, CI, or `devcraft-audit` | Static `env-validate` passes cleanly (`0`) on docs-only `.config/devcraft.toml` files lacking `[env]`. |
 | **Git submodules** | Default-closed `submodule_*` | Default-closed gitlinks | Default-closed gitlinks | Default-closed gitlinks | Stop before content search, symlink traversal, or writes inside unowned submodules. |
 
+## File architecture vs. content expression separation
+
+`devcraft` keeps **repository file architecture** orthogonal to **audience- and medium-specific content expression**:
+
+- **File architecture & lifecycle (`docs`, `codebase`, `env` + `gates/`)**: owns file placement, canonical ownership tiers, directory lifecycles, link/anchor integrity, SHA-256 sealing, i18n pairing, budgets, and secret/ignore boundaries.
+- **Content & expression (`protocols/communication/expression-invariants.md`, `prose-standard`, `presentation-standard`)**: owns audience cognitive projection, net uncertainty reduction, positive anchoring, and medium-matched rendering. `presentation-standard` stays in `collab` with zero `[docs]` contract requirement so external reports and slides never inherit repository topology plumbing.
+
 ## Scoped sibling detection
 
-- Only `*-init` / `doc-bootstrap` skills check for sibling pillars once during onboarding; steady-state skills (`doc-garden`, `doc-verify`, `codebase-review`, `codebase-gc`, `env-bind`, `env-doctor`, `env-evolve`, `service-harness`, `dialog-*`, `relay-*`, `lit-scout`) never emit cross-pillar suggestions.
+- Only `*-init` / `doc-bootstrap` skills check for sibling pillars once during onboarding; steady-state skills (`doc-garden`, `doc-verify`, `codebase-review`, `codebase-gc`, `env-bind`, `env-doctor`, `env-evolve`, `service-harness`, `dialog-*`, `relay-*`, `presentation-standard`, `lit-scout`) never emit cross-pillar suggestions.
 - Detect `docs` from `[docs]` in `.config/devcraft.toml` or `docs/AGENTS.md`; detect `codebase` from native formatter/linter/hook setup or `codebase-review` triggers; detect `env` from `[env]` in `.config/devcraft.toml`.
 
 ## Verification matrix

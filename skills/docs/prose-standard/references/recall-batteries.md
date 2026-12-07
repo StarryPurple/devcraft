@@ -45,14 +45,17 @@ rg -n --hidden -i '\b(seamless|seamlessly|effortless|robust|powerful|delve|tapes
 # 1. Change narration and review choreography in Chinese prose
 rg -n --hidden '以前|不再|旧版|老版本|老的|上一?轮|评审|本版|本 PR|本次提交|之前我们|此前' . "${EXCLUDES[@]}"
 
-# 2. ChatGPT-style defensive padding and summary filler in Chinese
-rg -n --hidden '需要注意的是|值得一提的是|不仅如此|总而言之|综上所述|换句话说|本质上来说|毫不夸张|显而易见|简单来说|无缝|开箱即用|强大而灵活' . "${EXCLUDES[@]}"
+# 2. ChatGPT-style defensive padding, summary filler, standalone binary contrasts, and ungrounded superlatives in Chinese
+rg -n --hidden '需要注意的是|值得一提的是|不仅如此|总而言之|综上所述|换句话说|本质上来说|毫不夸张|显而易见|简单来说|一句话总结|无缝|开箱即用|强大而灵活|不是.{1,20}而是|最适合|最强大|绝对不会' . "${EXCLUDES[@]}"
 
 # 3. Stray Chinese authoring residue in English-only docs or code comments (run on EN surfaces only)
 rg -n --hidden '设计稿|评审|旧版|上一?轮|遗留|临时|待定' --glob '!*.zh.md' . "${EXCLUDES[@]}"
 ```
 
 ## False-positive families (judge and keep when valid)
+
+- **Bounded logical superlatives**: superlatives ordered over an explicit finite set (`"longest match wins"`, `"the smallest non-negative index"`, `"三者中延迟最低"`) are factual constraints, not rhetorical hype.
+- **Referential `not A, but B` (`不是 A，而是 B`)**: keep when `A` explicitly overwrites an active prior premise or is referenced again downstream.
 
 - **Instrumental `"used to"`**: `"the token used to authenticate"` describes function, not past state.
 - **Runtime old/new handover**: `"the old worker drains before the new worker binds"` describes live runtime behavior.

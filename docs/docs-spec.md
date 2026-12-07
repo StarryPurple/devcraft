@@ -2,6 +2,8 @@
 
 This document is the single authority for every deterministic check implemented by [gates/check-docs.sh](../gates/check-docs.sh) and any repo-native gate engine. Every engine must pass [gates/conformance/run.sh](../gates/conformance/run.sh).
 
+**Scope boundary (file architecture vs. content expression)**: this gate enforces repository **file architecture, topology, and lifecycle invariants** (`BD001`–`BD043`, `BD060`) alongside lightweight deterministic hygiene/lexical aids (`BD050`, `BD051`, `BD901`, optional hooks). Audience- and medium-specific writing standards live separately in [expression-invariants.md](../protocols/communication/expression-invariants.md), `prose-standard` (repository retrieval docs), and `presentation-standard` (external reports and slides).
+
 ## Prerequisites and CLI contract
 
 ### Baseline prerequisites (`gates/check-docs.sh`)

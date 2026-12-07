@@ -139,7 +139,7 @@ class TestDevcraftInterop(unittest.TestCase):
                         content,
                         msg=f"forbidden parent-climbing relative path in {md_file}",
                     )
-        self.assertEqual(len(seen_names), 25)
+        self.assertEqual(len(seen_names), 26)
 
     def test_zero_legacy_prefix_outside_historical_notes(self) -> None:
         legacy_pat = re.compile("bet" + "ter[-_]", re.IGNORECASE)
@@ -227,6 +227,7 @@ class TestDevcraftInterop(unittest.TestCase):
                     "service-harness",
                     "devcraft-worker-bind",
                     "dialog-grill",
+                    "presentation-standard",
                     "relay-review",
                     "lit-scout",
                     "devcraft-audit",
@@ -268,6 +269,12 @@ class TestDevcraftInterop(unittest.TestCase):
             )
             self.assertTrue(
                 (proto_dir / "collaboration" / "handoff-envelope.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "collaboration" / "model-profiles.md").is_file()
+            )
+            self.assertTrue(
+                (proto_dir / "communication" / "expression-invariants.md").is_file()
             )
             self.assertTrue(
                 (proto_dir / "communication" / "human-reporting.md").is_file()
