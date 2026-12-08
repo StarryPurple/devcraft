@@ -18,7 +18,7 @@ Resolve shared protocol files from `DEVCRAFT_ROOT="${DEVCRAFT_HOME:-$HOME/.local
 
 1. **Verdict / Current State**: 1–2 sentences stating the decision recommendation or completion status (unmodified on the expected side).
 2. **Verified Scope**: accountable verification boundary and key completed deliverables with semantic links (omit routine exit codes, file counts, and per-test passed tallies; reserve exact counts for failures/skips or benchmark results).
-3. **Unverified / Assumed Scope**: anything inferred statically, blocked by environment limits, deferred, or 1–2 highest-uncertainty / most fragile points.
+3. **Unverified / Assumed Scope** *(omit if none apply)*: material static inferences, environment/permission blocks, skipped expected verification, or deferred items from an agreed plan—omit defensive lists of unrelated untouched files.
 4. **Trade-Offs & Rejected Options** *(when choosing a design)*: `Option | Verdict | Concrete Failure Mode / Cost`.
 5. **Open Human Decisions** *(omit if none)*: exact decision needed next.
 

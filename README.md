@@ -10,7 +10,7 @@ Language-agnostic engineering harness and provider-agnostic collaboration protoc
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
 | **Language SDKs** | `sdks/python/` | Python 3.10+ `devcraft-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
 | **Templates** | `templates/` | Unified `.config/devcraft.toml` contract (`devcraft.toml.tmpl`) plus `docs/`, `codebase/`, `env/`, and `collab/` starters |
-| **Agent Skills** | `skills/{docs,codebase,env,collab,research,devcraft}/` | 24 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
+| **Agent Skills** | `skills/{docs,codebase,env,collab,research,devcraft}/` | 25 pillar skills + `devcraft-audit` and `devcraft-reconcile` (flattened on install) |
 | **Soft Protocols** | `protocols/` | Expression invariants, **Human ↔ Agent** reporting/digests/reports (`communication/{expression-invariants,human-reporting,broadcast-digest,technical-report}.md`), and **Agent ↔ Agent** handoffs & counter-bias profiles (`collaboration/`) |
 
 ## Quick Start

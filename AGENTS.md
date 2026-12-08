@@ -16,5 +16,6 @@
 - Documentation tiers and budgets: [docs/AGENTS.md](docs/AGENTS.md)
 - Pre-install tooling grill standard: [docs/tooling-grill.md](docs/tooling-grill.md)
 - Pillar coexistence contract: [docs/coexistence.md](docs/coexistence.md)
+- Soft protocols and expression invariants: [protocols/README.md](protocols/README.md)
 - Full verification command: `./scripts/check-repo.sh`
 - Docs gate only: `./gates/check-docs.sh --list-budgets`

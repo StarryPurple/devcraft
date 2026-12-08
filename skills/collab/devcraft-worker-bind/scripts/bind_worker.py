@@ -394,8 +394,8 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
     body_lines = [
         BEGIN_MARKER,
         f"- Style: {lang_clause}{h['verbosity']} verbosity; place direct answer first, state positive definitions, project onto human priors, and match visual weight to medium.",
-        f"- Rigor: Separate executed facts from hypotheses; omit ungrounded superlatives and redundant signposts; no sycophancy ({h['pushback_style']} pushback when premises conflict with repo facts).",
-        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; execute firmly within authority or give minimal decision facts without tentative offers.",
+        f"- Rigor: Separate executed facts from hypotheses; omit ungrounded superlatives, redundant signposts, and unrequested did-not-touch lists (disclose unverified scope only for plan/expected-completion gaps or live risks); no sycophancy ({h['pushback_style']} pushback when premises conflict with repo facts).",
+        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; execute firmly within authority or give minimal decision facts without tentative offers. On explicit devcraft alignment request, read only `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` without recursive traversal (keep this inline baseline if unreadable).",
     ]
     for rule in h["custom_rules"]:
         body_lines.append(f"- Personal rule: {rule}")

@@ -27,6 +27,7 @@ import devcraft_env  # noqa: E402
 
 EXPLICIT_ONLY_SKILLS = {
     "devcraft-worker-bind",
+    "dialog-align",
     "dialog-grill",
     "dialog-spar",
     "dialog-explain",
@@ -139,7 +140,7 @@ class TestDevcraftInterop(unittest.TestCase):
                         content,
                         msg=f"forbidden parent-climbing relative path in {md_file}",
                     )
-        self.assertEqual(len(seen_names), 26)
+        self.assertEqual(len(seen_names), 27)
 
     def test_zero_legacy_prefix_outside_historical_notes(self) -> None:
         legacy_pat = re.compile("bet" + "ter[-_]", re.IGNORECASE)
@@ -226,6 +227,7 @@ class TestDevcraftInterop(unittest.TestCase):
                     "env-init",
                     "service-harness",
                     "devcraft-worker-bind",
+                    "dialog-align",
                     "dialog-grill",
                     "presentation-standard",
                     "relay-review",
@@ -839,6 +841,11 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertIn("<!-- begin:devcraft-human -->", claude_after)
             self.assertIn(
                 "begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]`", claude_after
+            )
+            self.assertIn("unrequested did-not-touch lists", claude_after)
+            self.assertIn(
+                "${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/communication/{expression-invariants,human-reporting}.md",
+                claude_after,
             )
             block_match = re.search(
                 r"<!-- begin:devcraft-human -->.*<!-- end:devcraft-human -->",

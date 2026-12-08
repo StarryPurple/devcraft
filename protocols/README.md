@@ -29,6 +29,7 @@ Provider-agnostic communication and multi-agent collaboration contracts separati
 
 | Need | Skill | Governing Protocol |
 | :--- | :--- | :--- |
+| Align dialogue expression & decision posture / 对话表达与思考方式按 devcraft 适配 | `/dialog-align` | [communication/expression-invariants.md](communication/expression-invariants.md), [communication/human-reporting.md](communication/human-reporting.md) |
 | Session sign-off / handoff / 里程碑签收 | `/dialog-brief` | [communication/human-reporting.md](communication/human-reporting.md) |
 | Alert / Daily pulse / Weekly digest / 日报 / 组会周报 | `/dialog-brief` | [communication/broadcast-digest.md](communication/broadcast-digest.md) |
 | Standalone ablation / audit / advisor report / 实验与根因报告 | `/dialog-brief` | [communication/technical-report.md](communication/technical-report.md) |

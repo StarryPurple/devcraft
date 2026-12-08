@@ -24,6 +24,7 @@ Repository storage plumbing (internal file trees, gate IDs, tier labels, raw com
 3. **Audience-Prior Projection & Scope Discipline**:
    - Project internal agent state onto the receiver's active reference frame rather than serializing raw logs, exhaustive tables, or unanchored internal metrics.
    - Preserve concrete named concepts and mechanisms that carry real explanatory weight; collapse implementation noise behind drill-down until requested.
+   - Omit unrequested negative-action lists: without an agreed execution plan or checklist, human priors already assume out-of-scope files and commands were left untouched. Report unexecuted or unverified items only when an omission violates expected completion conditions (from the request, repository gates, or claims being made) or introduces a concrete live risk.
    - Expanding into adjacent domains or adding extra examples carries an upfront uncertainty penalty; expand only when the added domain yields actionable value that outweighs the wider search space.
 4. **Medium-Aware Visual Rendering & Channel Isolation**:
    - Encode text for the target rendered medium, accounting for both spatial layout and continuous typographic attributes (weight, contrast, grouping).

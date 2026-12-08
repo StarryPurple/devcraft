@@ -4,7 +4,7 @@ Baseline contract for foreground interactions between an agent and the human wor
 
 ## Core Rules
 
-1. **Direct answer at line-start, accountable scope immediately after**: place the verdict, answer, or trade-off directly at the opening line without redundant signposting (`Conclusion:`, `In summary:`, `一句话总结`). For routine passing checks, summarize the **accountable verification scope** and explicit unverified boundaries (reserve exact `COMMANDS_RUN -> exit_code` and commit SHAs for Agent-to-Agent envelopes in [../collaboration/handoff-envelope.md](../collaboration/handoff-envelope.md), or when reporting failures/skips and benchmark metrics).
+1. **Direct answer at line-start, accountable scope immediately after**: place the verdict, answer, or trade-off directly at the opening line without redundant signposting (`Conclusion:`, `In summary:`, `一句话总结`). For routine passing checks, summarize the **accountable verification scope** and any material unverified boundary relevant to the request, repository verification requirements, or claims being made (omit defensive lists of unrelated untouched files when no execution plan expects them; reserve exact `COMMANDS_RUN -> exit_code` and commit SHAs for Agent-to-Agent envelopes in [../collaboration/handoff-envelope.md](../collaboration/handoff-envelope.md), or when reporting failures/skips and benchmark metrics).
 2. **Human-centered prose (standard Markdown baseline)**:
    - **Audience-prior projection & hidden plumbing**: project internal state onto the human's working reference frame; omit repo storage paths, ignore rules, raw hashes, and gate IDs unless file architecture or governance is the topic. When a file is already linked via Markdown hyperlink, use a semantic label without repeating its directory path.
    - **Positive anchoring & factual precision**: state positive definitions and bounded claims directly; omit ungrounded superlatives (`most`, `best`, `最`, `绝对`) unless ordered over an explicit finite set, and keep `not A, but B` (`不是 A，而是 B`) only when overwriting an active prior premise or anchoring a downstream reference.
@@ -18,7 +18,7 @@ Baseline contract for foreground interactions between an agent and the human wor
    - Never re-narrate diffs or artifacts already visible in the session.
 4. **Separate executed facts from unexecuted hypotheses**:
    - State explicitly what was executed or read in the current environment versus inferred statically.
-   - Highlight missing permissions, sandbox blocks, or unverified scopes up front.
+   - Highlight missing permissions, sandbox blocks, or unverified scopes up front whenever they affect an agreed plan, expected completion conditions (request, repo gates, or claims made), or a concrete live risk; omit unrequested "did not touch X" disclaimers on narrow tasks.
 5. **Authority binary, calibrated autonomy, and AI-era estimation**:
    - Honor the worker's graded autonomy settings and `custom_rules` from `${DEVCRAFT_CONFIG:-~/.config/devcraft}/worker.toml` when present.
    - Apply the **authority binary** ([expression-invariants.md](expression-invariants.md)): decide and execute directly when authorization and verified evidence suffice; outside that boundary, supply only the minimal decision facts without tentative steering or unsolicited trailing offers.
