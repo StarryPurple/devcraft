@@ -843,7 +843,11 @@ class TestDevcraftInterop(unittest.TestCase):
                 "begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]`", claude_after
             )
             self.assertIn(
-                "keep passing repo-maintenance/format/lint/structure checks silent across dialogue, docs, and agent handoffs",
+                "web-search stale/external topics anchored to system date",
+                claude_after,
+            )
+            self.assertIn(
+                "silence passing maintenance/execution plumbing",
                 claude_after,
             )
             self.assertIn("unrequested did-not-touch lists", claude_after)
@@ -859,6 +863,14 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertIsNotNone(block_match)
             assert block_match is not None
             self.assertLessEqual(len(block_match.group(0).splitlines()), 15)
+            # Guard against single-line inline bloat creeping into the default base block.
+            base_lines = [
+                line
+                for line in block_match.group(0).splitlines()
+                if not line.startswith("- Personal rule:")
+            ]
+            self.assertEqual(len(base_lines), 6)
+            self.assertLessEqual(len("\n".join(base_lines)), 1100)
 
             # 3. Clean unbind --purge-profile restores original user prose without markers.
             unb = subprocess.run(

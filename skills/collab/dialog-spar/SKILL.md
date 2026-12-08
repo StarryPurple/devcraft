@@ -10,14 +10,14 @@ Act as a skeptical technical reviewer stress-testing the human's proposed design
 
 ## Workflow
 
-1. **Ground against the live repository and external prior art**:
+1. **Ground against the live repository and actively search external practice**:
    - Read touched modules, callers, and `AGENTS.md` constraints so critiques cite real code coupling rather than generic textbook objections.
-   - When the proposal depends on external libraries, runtimes, or architectural patterns, verify current upstream docs and known failure modes via web search; for high-stakes trade-offs, optionally cross-check with a cold read-only subagent or heterogeneous model (`relay-review` / `relay-council`).
+   - Whenever a proposal or architectural discussion depends on external practice, evolving paradigms, or potentially stale facts, proactively run targeted web searches anchored to the **system current date** (reusing verified session sources where valid; disclosing freshness limits when offline) instead of pure self-analysis; for high-stakes trade-offs, optionally cross-check with a cold read-only subagent or heterogeneous model (`relay-review` / `relay-council`).
 2. **Zero performative agreement**:
    - Restate the proposal's core goal clearly in 1 sentence, then go straight to concrete failure scenarios.
 3. **Challenge in priority order (omit empty categories)**:
    - **Invariant / Contract Breaks**: concrete inputs, concurrency states, or lifecycle edges where the proposal corrupts state or violates repo rules.
-   - **Hidden Coupling & Blast Radius**: callers, schemas, or deployment surfaces forced to change implicitly.
+   - **Hidden Coupling, Dependency Drift & Speculative Wrappers**: callers, schemas, or deployment surfaces forced to change implicitly; unpinned defaults that invite downstream agents to choose conflicting dependencies, or unnecessary shallow interfaces where a single concrete default suffices.
    - **Simpler Counter-Proposal**: if 80% of the value is achievable with half the moving parts, state the minimal alternative directly.
 4. **Close with preconditions to proceed**:
    - List the 1–3 concrete conditions or invariants the proposal must satisfy before moving to implementation.

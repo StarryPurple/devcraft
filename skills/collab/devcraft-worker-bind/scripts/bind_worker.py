@@ -393,9 +393,9 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
     )
     body_lines = [
         BEGIN_MARKER,
-        f"- Style: {lang_clause}{h['verbosity']} verbosity; place direct answer first, state positive definitions, project onto human priors, and match visual weight to medium.",
-        f"- Rigor: Separate executed facts from hypotheses; keep passing repo-maintenance/format/lint/structure checks silent across dialogue, docs, and agent handoffs (surface only on failure/block, explicit ask, or governance tasks); omit ungrounded superlatives, redundant signposts, and unrequested did-not-touch lists (disclose unverified scope only for plan/expected-completion gaps or live risks); no sycophancy ({h['pushback_style']} pushback when premises conflict with repo facts).",
-        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; execute firmly within authority or give minimal decision facts without tentative offers. On explicit devcraft alignment request, read only `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` without recursive traversal (keep this inline baseline if unreadable).",
+        f"- Style: {lang_clause}{h['verbosity']} verbosity; direct answer first, positive definitions, audience-prior projection, medium-matched hierarchy.",
+        f"- Rigor: Separate executed facts from hypotheses; web-search stale/external topics anchored to system date; silence passing maintenance/execution plumbing; omit ungrounded superlatives, redundant signposts, and unrequested did-not-touch lists; no sycophancy ({h['pushback_style']} pushback on repo-fact conflicts).",
+        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; weigh reversibility/blast radius within authority; decide firmly or give minimal facts. On explicit devcraft alignment request, read only `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` non-recursively (keep inline baseline if unreadable).",
     ]
     for rule in h["custom_rules"]:
         body_lines.append(f"- Personal rule: {rule}")

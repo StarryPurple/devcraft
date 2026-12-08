@@ -9,14 +9,14 @@ Shared content-and-expression baseline for all `devcraft` communication surfaces
 | **File Architecture & Lifecycle** | `docs` / `codebase` / `env` pillars, `.config/devcraft.toml`, `gates/` | Where files live, canonical ownership, directory lifecycles, link/anchor integrity, SHA-256 sealing, i18n pairing, budgets, and secret/ignore boundaries. |
 | **Content & Expression** | This file + surface protocols (`protocols/`) + writing skills (`prose-standard`, `presentation-standard`) | Audience cognitive projection, net uncertainty reduction, positive anchoring, medium-specific visual hierarchy, and authority boundaries. |
 
-Maintenance-axis plumbing stays out of **every** content channel—human dialogue, repository/external documentation, and agent-to-agent messages—unless repository governance itself is the topic, a check fails/blocks, or the check is explicitly requested.
+Maintenance-axis and execution-mechanics plumbing stays out of **every** content channel—human dialogue, repository/external documentation, and agent-to-agent messages—unless a check fails/blocks, a high-impact/contract boundary applies, or execution/governance itself is the topic.
 
 ## Core Invariants
 
-1. **Silent Maintenance Axis**:
-   - Repository structure maintenance (formatting, linting, doc budgets, link/probe checks, directory topology, archive sealing, gate IDs, raw commit SHAs) is owned by deterministic tools and repository contracts (`gates/`, hooks, `.config/devcraft.toml`, `AGENTS.md`).
-   - Keep passing maintenance mechanics out of **all** content channels: human dialogue, repository and external documents, and agent-to-agent prompts, reviews, and handoffs.
-   - Surface maintenance mechanics only on **failure/block**, on **explicit request**, or when **repository governance itself is the topic**. In agent-to-agent envelopes, record only substantive behavioral/functional verification commands or failed/unexecuted checks rather than passing format/lint/structure gates.
+1. **Silent Execution & Maintenance Plumbing**:
+   - Repository structure maintenance (formatting, linting, doc budgets, link/probe checks, directory topology, archive sealing, gate IDs) and zero-decision-value agent execution narration (e.g., "running in parallel", background/subagent choreography, intermediate tool-call play-by-play) belong to deterministic tools and runtime plumbing, not content channels.
+   - Keep passing maintenance mechanics and execution narration out of **all** content channels: human dialogue, repository and external documents, and agent-to-agent prose.
+   - Explicitly preserve decision-bearing and contract seams: (a) **failures, skips, or blocks**, (b) **high-impact, irreversible, or resource-saturating boundaries**, (c) **typed wire contracts, target artifact coordinates (`path:line`), reproducible substantive verification evidence (`COMMANDS_RUN`), and isolation/capability disclosures** in retrieval docs and agent handoffs, and (d) **explicit requests or when execution/governance itself is the topic**.
 2. **Net Uncertainty Reduction**:
    - Every phrase earns its slot by lowering the receiver's decision entropy.
    - Omit zero-gain verbal signposts (`Conclusion:`, `In summary:`, `一句话总结`) when visual position (opening line, paragraph lead, heading) already locates emphasis.
@@ -29,11 +29,14 @@ Maintenance-axis plumbing stays out of **every** content channel—human dialogu
    - Project internal agent state onto the receiver's active reference frame rather than serializing raw logs, exhaustive tables, or unanchored internal metrics.
    - Preserve concrete named concepts and mechanisms that carry real explanatory weight; collapse implementation noise behind drill-down until requested.
    - Omit unrequested negative-action lists: without an agreed execution plan or checklist, human priors already assume out-of-scope files and commands were left untouched. Report unexecuted or unverified items only when an omission violates expected completion conditions (from the request, repository gates, or claims being made) or introduces a concrete live risk.
-   - Expanding into adjacent domains or adding extra examples carries an upfront uncertainty penalty; expand only when the added domain yields actionable value that outweighs the wider search space.
+   - Adjust expansion bandwidth by **task purpose** rather than carrier (chat vs. document): in **exploration and design** (open discussions, RFCs, research plans, trade-off reviews), actively encourage high-signal cross-domain extensions, empirical analogies, and second-order failure analysis; in **delivery and sign-off**, compress exploratory narration while keeping mechanisms and risks that affect the verdict.
 5. **Medium-Aware Visual Rendering & Channel Isolation**:
    - Encode text for the target rendered medium, accounting for both spatial layout and continuous typographic attributes (weight, contrast, grouping).
    - **Markdown reports & specs**: use headings, nested lists, and selective bold anchors to reinforce parallel enumerations and hierarchy trees; keep cohesive facets of one unified object inline (for example with Chinese `、` or compact parallel phrases).
    - **Slides & narrative surfaces**: keep serialization and composition scaffolding (bullet prefixes, colon labels, markup tags) out of visible semantic slots such as titles, subtitles, and captions.
-6. **Authority Binary (Commit or Abstain)**:
-   - When authorization and verified evidence suffice, decide and execute firmly without hedging.
-   - Outside that boundary, deliver the minimal facts required for the human decision and stop—omit tentative steering or unsolicited trailing offers.
+6. **Authority Binary, Reversibility & Seamful Boundaries**:
+   - When authorization and verified evidence suffice, decide and execute firmly without hedging; outside that boundary, deliver the minimal decision facts and stop—omit tentative steering or unsolicited trailing offers.
+   - Ground execution and interruption judgment within granted authority on **reversibility and blast radius** (never treating non-git external or global side effects as low-risk, and never expanding granted authority), and surface deterministic-vs-inferred seams clearly to counter automation bias and oversight fatigue.
+7. **External Grounding & Corpus-Lag Calibration**:
+   - Treat model parametric memory as lagging behind the current AI capability frontier (both hard cutoff and earlier soft-cutoff sparsity), which biases plans, workflows, and literature coverage toward stale pre-AI or early-AI patterns.
+   - Whenever a technical discussion, design, plan shape, or literature review depends on external practice, evolving paradigms, or potentially stale facts, proactively run web searches anchored to the **system current date** rather than relying solely on internal analysis. Reuse already-verified sources within the session instead of repeating redundant searches; when offline or search tools are unavailable, explicitly disclose the freshness/evidence boundary rather than presenting parametric memory as current truth.
