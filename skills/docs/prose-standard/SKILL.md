@@ -9,7 +9,7 @@ Write enough to preserve the exact contract, then remove reasoning transcripts, 
 
 ## Scope and exclusions
 
-- **Content vs. file-architecture boundary**: this skill governs **expression quality on repository retrieval surfaces** (READMEs, technical docs, Agent Notes, code comments). File topology, directory lifecycles, links, and seals are enforced separately by `.config/devcraft.toml [docs]` and the repo's deterministic gate; external stakeholder reports and slide decks belong to `presentation-standard`.
+- **Content vs. file-architecture boundary (Silent Maintenance Axis)**: this skill governs **expression quality on repository retrieval surfaces** (READMEs, technical docs, Agent Notes, code comments). File topology, directory lifecycles, formatting, linting, budgets, links, and seals are enforced silently by `.config/devcraft.toml [docs]` and deterministic gates—never narrate passing format, lint, budget, probe, or archive-maintenance compliance inside documentation prose unless repository governance itself is the documented subject. External stakeholder reports and slide decks belong to `presentation-standard`.
 - Require an explicit target scope (files or directories); do not silently audit the whole repository unless requested.
 - Never edit or audit `vendor/`, `node_modules/`, `.agents/notes/archived/`, concluded `.agents/records/<study-id>/`, or `submodule_shared=` / `submodule_external=` paths.
 - Audit tasks report findings without editing; write/fix tasks apply clear changes.

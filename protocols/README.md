@@ -1,6 +1,6 @@
 # Soft Protocols (`protocols/`)
 
-Provider-agnostic communication and multi-agent collaboration contracts separating **Human ↔ Agent** interaction from **Agent ↔ Agent** handoffs, and separating **content/expression governance** from **repository file architecture** (`docs/docs-spec.md`, `.config/devcraft.toml`).
+Provider-agnostic communication and multi-agent collaboration contracts built on two structural separations: **Human ↔ Agent** vs. **Agent ↔ Agent** handoffs, and **content/expression** vs. **repository maintenance** (`docs/docs-spec.md`, `.config/devcraft.toml`). Under the **Silent Maintenance Axis** invariant ([communication/expression-invariants.md](communication/expression-invariants.md)), routine structure-maintenance mechanics (formatting, linting, doc budgets, link/probe gates, storage/archive plumbing) stay silent across **all** content channels—human dialogue, documentation, and agent-to-agent messages—surfacing only on failure/block, explicit request, or when repository governance itself is the topic.
 
 ## Precedence Hierarchy
 

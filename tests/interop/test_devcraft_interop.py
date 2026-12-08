@@ -842,6 +842,10 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertIn(
                 "begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]`", claude_after
             )
+            self.assertIn(
+                "keep passing repo-maintenance/format/lint/structure checks silent across dialogue, docs, and agent handoffs",
+                claude_after,
+            )
             self.assertIn("unrequested did-not-touch lists", claude_after)
             self.assertIn(
                 "${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/communication/{expression-invariants,human-reporting}.md",

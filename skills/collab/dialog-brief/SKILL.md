@@ -17,7 +17,7 @@ Resolve shared protocol files from `DEVCRAFT_ROOT="${DEVCRAFT_HOME:-$HOME/.local
 ## Default 1-on-1 Sign-Off Sections (`human-reporting.md`; localize headings to target language)
 
 1. **Verdict / Current State**: 1–2 sentences stating the decision recommendation or completion status (unmodified on the expected side).
-2. **Verified Scope**: accountable verification boundary and key completed deliverables with semantic links (omit routine exit codes, file counts, and per-test passed tallies; reserve exact counts for failures/skips or benchmark results).
+2. **Verified Scope**: substantive behavioral/functional verification boundary and key completed deliverables with semantic links (omit passing format/lint/hygiene/budget gates, routine exit codes, file counts, and per-test passed tallies; reserve exact counts or gate details for failures/skips, explicit audits, or benchmark results).
 3. **Unverified / Assumed Scope** *(omit if none apply)*: material static inferences, environment/permission blocks, skipped expected verification, or deferred items from an agreed plan—omit defensive lists of unrelated untouched files.
 4. **Trade-Offs & Rejected Options** *(when choosing a design)*: `Option | Verdict | Concrete Failure Mode / Cost`.
 5. **Open Human Decisions** *(omit if none)*: exact decision needed next.

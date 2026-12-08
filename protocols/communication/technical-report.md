@@ -25,6 +25,6 @@ Do not force an artificial short word cap onto empirical reports; instead enforc
 
 ## Anti-Slop & Channel-Decoupling Invariants
 
-- Apply [expression-invariants.md](expression-invariants.md) and [human-reporting.md](human-reporting.md) rigor (localized headings matching body language, positive anchoring, bounded comparisons without ungrounded superlatives, no sycophancy, no raw commit SHA or routine gate-exhaust clutter, explicit executed vs. inferred boundaries).
+- Apply [expression-invariants.md](expression-invariants.md) and [human-reporting.md](human-reporting.md) rigor (Silent Maintenance Axis—omit passing format, lint, doc-budget, link/probe, and repository storage plumbing unless governance itself is under study or a check fails; localized headings matching body language, positive anchoring, bounded comparisons without ungrounded superlatives, no sycophancy, no raw commit SHA clutter, explicit executed vs. inferred boundaries).
 - Keep standard Markdown as the canonical semantic source; when targeting presentation channels (HTML slides/reports, Lark Docs/Cards, WeChat image cards), render a channel-specific presentation layer via `presentation-standard` without polluting the canonical Markdown contract or leaking repository file-architecture plumbing into audience prose.
 - Keep committed repository copies subject to the target repo's `docs/AGENTS.md` tier rules (e.g., `.agents/records/<study-id>/` + `.agents/notes/concluded/`).
