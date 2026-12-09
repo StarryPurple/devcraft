@@ -295,8 +295,8 @@ def validate_worker_dict(data: dict[str, Any]) -> dict[str, Any]:
     if unknown_roles:
         raise BindError(f"unknown [roles] keys: {sorted(unknown_roles)}")
     max_pw = roles_raw.get("max_parallel_workers", 2)
-    if type(max_pw) is not int or not (1 <= max_pw <= 3):
-        raise BindError("roles.max_parallel_workers must be an integer between 1 and 3")
+    if type(max_pw) is not int or not (1 <= max_pw <= 6):
+        raise BindError("roles.max_parallel_workers must be an integer between 1 and 6")
     wt_root = roles_raw.get("worktree_root", "~/.cache/devcraft/worktrees")
     if not isinstance(wt_root, str) or not wt_root or "\n" in wt_root:
         raise BindError("roles.worktree_root must be a non-empty string")

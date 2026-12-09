@@ -1235,6 +1235,35 @@ class TestDevcraftInterop(unittest.TestCase):
                 "Rule 10: keep output crisp.", claude_md.read_text(encoding="utf-8")
             )
 
+            # 12. max_parallel_workers allows 1..6 and rejects values > 6.
+            six_workers_toml = sample_worker_toml.replace(
+                "max_parallel_workers = 2", "max_parallel_workers = 6"
+            )
+            res_six = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--stdin"],
+                input=six_workers_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_six.returncode, 0, msg=res_six.stderr)
+            seven_workers_toml = sample_worker_toml.replace(
+                "max_parallel_workers = 2", "max_parallel_workers = 7"
+            )
+            res_seven = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--stdin"],
+                input=seven_workers_toml,
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_seven.returncode, 0)
+            self.assertIn("between 1 and 6", res_seven.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

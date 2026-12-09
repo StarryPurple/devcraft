@@ -22,6 +22,7 @@ Apply these rules whenever probing local environments, staging remote artifacts,
 - Ask the collaborator to confirm the exact `host:/path`, local destination directory, and transfer method (`rsync` copy to local/scratch vs. user-managed `sshfs` mount).
 - Never disable SSH host-key verification (`StrictHostKeyChecking=no` is forbidden).
 - Quote remote arguments defensively and stage transfers into a temporary sibling directory before atomic rename into the final path.
+- **Avoid redundant SHA-256 over SSH `rsync`**: SSH AEAD protects in-flight wire integrity, and `rsync` already validates each transferred file end-to-end before atomic rename. Do not run ad-hoc dual-end `sha256sum` or `rsync -c` (`--checksum`) on routine SSH syncs or large files on GPFS/Lustre/NFS—reserve `sha256` verification for contracts with an explicit `sha256` pin (`verify_hash = true` / `--verify-hash`) or raw non-verifying streams (`scp` / pipe) when `rsync` is unavailable. For high-value checkpoints or datasets needing at-rest bit-rot checks, write a sidecar digest once at creation time (preferring `b3sum` or `xxh128sum`) instead of re-hashing both ends on every transfer.
 
 ## Shared `$HOME` and HPC profile rules
 
