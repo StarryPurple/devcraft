@@ -20,6 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 try:
     import tomllib  # type: ignore[import-not-found]
@@ -28,6 +29,26 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
 
 GLOB_CHARS = frozenset("*?[")
 SAFE_WORKTREE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,96}$")
+SAFE_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
+NO_PROXY_TOKEN_RE = re.compile(r"^[A-Za-z0-9._:/-]+$")
+ALLOWED_ENV_WRAPPERS = frozenset({"env", "/usr/bin/env"})
+PROXY_URL_KEYS = frozenset(
+    {
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+    }
+)
+NO_PROXY_KEYS = frozenset({"no_proxy", "NO_PROXY"})
+ALLOWED_PROXY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
+ALLOWED_CODEX_REASONING_EFFORTS = frozenset(
+    {"minimal", "low", "medium", "high", "xhigh"}
+)
+ALLOWED_CODEX_READ_ONLY_FLAGS_NO_VAL = frozenset({"--ephemeral", "--json", "--search"})
+ALLOWED_CODEX_READ_ONLY_FLAGS_WITH_VAL = frozenset({"-s", "--sandbox"})
 
 
 def default_worker_toml() -> Path:
@@ -41,7 +62,8 @@ def load_worker_config(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise ValueError(f"worker.toml not found at {path}")
     data = tomllib.loads(path.read_text(encoding="utf-8"))
-    if data.get("schema_version") != 1:
+    schema_ver = data.get("schema_version")
+    if type(schema_ver) is not int or schema_ver != 1:
         raise ValueError("worker.toml schema_version must be integer 1")
     if data.get("status") != "configured":
         raise ValueError(
@@ -114,6 +136,143 @@ def resolve_runner(
     return chosen, runners[chosen]
 
 
+def _has_control_or_ws(val: str) -> bool:
+    return any(ord(ch) < 0x21 or ord(ch) == 0x7F for ch in val)
+
+
+def _validate_proxy_url(key: str, val: str) -> str:
+    if not val or _has_control_or_ws(val):
+        raise ValueError(f"invalid proxy URL for {key!r} (value redacted)")
+    parsed = urlsplit(val)
+    if parsed.scheme.lower() not in ALLOWED_PROXY_SCHEMES:
+        raise ValueError(f"unsupported proxy scheme for {key!r} (value redacted)")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(
+            f"proxy credentials are forbidden for {key!r} (value redacted)"
+        )
+    if (
+        not parsed.hostname
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in ("", "/")
+    ):
+        raise ValueError(f"malformed proxy URL for {key!r} (value redacted)")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"invalid proxy port for {key!r} (value redacted)") from exc
+    if port is not None and not (1 <= port <= 65535):
+        raise ValueError(f"out-of-range proxy port for {key!r} (value redacted)")
+    return val
+
+
+def _validate_no_proxy(key: str, val: str) -> str:
+    if not val or _has_control_or_ws(val):
+        raise ValueError(f"invalid no_proxy value for {key!r} (value redacted)")
+    entries = [tok.strip() for tok in val.split(",")]
+    if not entries or any(
+        not tok or tok == "*" or not NO_PROXY_TOKEN_RE.fullmatch(tok) for tok in entries
+    ):
+        raise ValueError(f"disallowed no_proxy entry for {key!r} (value redacted)")
+    return val
+
+
+def _unwrap_env_command(
+    cmd: str, ro_args: list[str]
+) -> tuple[str, list[str], dict[str, str]]:
+    """Two-phase fail-closed GNU env wrapper parser returning (target_cmd, target_args, env)."""
+    if cmd not in ALLOWED_ENV_WRAPPERS:
+        return cmd, list(ro_args), {}
+
+    idx = 0
+    if idx < len(ro_args) and ro_args[idx] == "--":
+        idx += 1
+
+    raw_assignments: list[tuple[str, str]] = []
+    seen_exact: set[str] = set()
+    while idx < len(ro_args):
+        tok = ro_args[idx]
+        if tok.startswith("-"):
+            raise ValueError(
+                f"env wrapper forbids option flags before executable: {tok!r}"
+            )
+        if "=" in tok:
+            key, val = tok.split("=", 1)
+            if not key or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                raise ValueError(f"invalid env assignment key: {key!r}")
+            if key in seen_exact:
+                raise ValueError(f"duplicate env assignment key: {key!r}")
+            if not val:
+                raise ValueError(f"empty env assignment value for {key!r}")
+            seen_exact.add(key)
+            raw_assignments.append((key, val))
+            idx += 1
+            continue
+        break
+
+    if idx >= len(ro_args):
+        raise ValueError("env wrapper missing executable token after assignments")
+
+    target_cmd = ro_args[idx]
+    target_args = ro_args[idx + 1 :]
+    if target_cmd in ALLOWED_ENV_WRAPPERS or target_cmd.startswith("-"):
+        raise ValueError(f"invalid wrapped executable token: {target_cmd!r}")
+
+    forwarded_env: dict[str, str] = {}
+    canonical_proxy_vals: dict[str, str] = {}
+    for key, val in raw_assignments:
+        if key == "DSH_PERMISSION_MODE":
+            if target_cmd != "dsh":
+                raise ValueError(
+                    "DSH_PERMISSION_MODE env assignment is only permitted for 'dsh' runners"
+                )
+            continue
+        if key in PROXY_URL_KEYS:
+            clean_val = _validate_proxy_url(key, val)
+            canon = key.lower()
+            prev = canonical_proxy_vals.get(canon)
+            if prev is not None and prev != clean_val:
+                raise ValueError(
+                    f"conflicting case variants for proxy key {canon!r} (values redacted)"
+                )
+            canonical_proxy_vals[canon] = clean_val
+            forwarded_env[key] = clean_val
+            continue
+        if key in NO_PROXY_KEYS:
+            clean_val = _validate_no_proxy(key, val)
+            canon = key.lower()
+            prev = canonical_proxy_vals.get(canon)
+            if prev is not None and prev != clean_val:
+                raise ValueError(
+                    f"conflicting case variants for {canon!r} (values redacted)"
+                )
+            canonical_proxy_vals[canon] = clean_val
+            forwarded_env[key] = clean_val
+            continue
+        raise ValueError(
+            f"disallowed env key {key!r} in runner wrapper (value redacted)"
+        )
+
+    return target_cmd, target_args, forwarded_env
+
+
+def _parse_codex_config_override(raw: str) -> str:
+    """Allowlist strictly safe Codex -c overrides (prevent sandbox/hook escapes)."""
+    if "=" not in raw or _has_control_or_ws(raw):
+        raise ValueError("malformed codex -c override")
+    key, val = raw.split("=", 1)
+    if key != "model_reasoning_effort":
+        raise ValueError(
+            f"disallowed codex -c key {key!r}; only 'model_reasoning_effort' is permitted"
+        )
+    unquoted = (
+        val.strip('"') if (len(val) >= 2 and val[0] == '"' and val[-1] == '"') else val
+    )
+    if unquoted not in ALLOWED_CODEX_REASONING_EFFORTS:
+        raise ValueError(f"unsupported model_reasoning_effort value: {unquoted!r}")
+    return f'model_reasoning_effort="{unquoted}"'
+
+
 def build_trusted_write_adapter(
     runner_id: str,
     runner_cfg: dict[str, Any],
@@ -122,41 +281,107 @@ def build_trusted_write_adapter(
     out_file: Path | None = None,
 ) -> tuple[str, list[str], dict[str, str]]:
     """Derive write-mode command strictly via explicit trusted adapters (fail closed on unknown)."""
-    cmd = str(runner_cfg.get("command", "")).strip()
-    ro_args = [str(a) for a in runner_cfg.get("read_only_args", [])]
-
-    # Adapter 1: DeepSeek Harness (`dsh`)
-    if cmd == "dsh" or (cmd == "env" and "dsh" in ro_args):
-        profile = "headless"
-        if "--profile" in ro_args:
-            idx = ro_args.index("--profile")
-            if idx + 1 < len(ro_args):
-                profile = ro_args[idx + 1]
-        return (
-            "dsh",
-            ["dsh", "--profile", profile, prompt],
-            {"DSH_PERMISSION_MODE": "workspace-write"},
+    if not isinstance(prompt, str) or not prompt or "\x00" in prompt:
+        raise ValueError("prompt must be a non-empty string without NUL bytes")
+    raw_cmd = runner_cfg.get("command")
+    if not isinstance(raw_cmd, str) or not raw_cmd.strip() or "\x00" in raw_cmd:
+        raise ValueError(f"runner {runner_id!r} command must be a non-empty string")
+    raw_args = runner_cfg.get("read_only_args", [])
+    if not isinstance(raw_args, list) or any(
+        not isinstance(a, str) or "\x00" in a or "\n" in a or "\r" in a
+        for a in raw_args
+    ):
+        raise ValueError(
+            f"runner {runner_id!r} read_only_args must be a list of single-line strings without NUL"
         )
 
-    # Adapter 2: OpenAI Codex CLI (`codex`)
-    if cmd == "codex":
-        write_cmd = ["codex", "exec", "--ephemeral", "--json", "-s", "workspace-write"]
-        # Carry over only allowlisted model/config flags (-m <model>, -c <key=val>)
+    target_cmd, target_args, forwarded_env = _unwrap_env_command(
+        raw_cmd.strip(), list(raw_args)
+    )
+
+    # Adapter 1: DeepSeek Harness (`dsh`)
+    if target_cmd == "dsh":
+        profile_seen = False
         i = 0
-        while i < len(ro_args):
-            tok = ro_args[i]
-            if tok in ("-m", "-c") and i + 1 < len(ro_args):
-                write_cmd.extend([tok, ro_args[i + 1]])
+        while i < len(target_args):
+            tok = target_args[i]
+            if tok == "--profile":
+                if profile_seen or i + 1 >= len(target_args):
+                    raise ValueError("malformed or duplicate --profile in dsh runner")
+                prof = target_args[i + 1]
+                if prof != "headless":
+                    raise ValueError(
+                        f"unsupported dsh profile {prof!r}; only 'headless' is isolated"
+                    )
+                profile_seen = True
                 i += 2
                 continue
-            i += 1
+            if tok.startswith("--profile="):
+                prof = tok.split("=", 1)[1]
+                if profile_seen or prof != "headless":
+                    raise ValueError(
+                        f"unsupported or duplicate dsh profile {prof!r}; only 'headless' is isolated"
+                    )
+                profile_seen = True
+                i += 1
+                continue
+            raise ValueError(f"unsupported dsh read_only_args token: {tok!r}")
+        env_out = dict(forwarded_env)
+        env_out["DSH_PERMISSION_MODE"] = "workspace-write"
+        return ("dsh", ["dsh", "--profile", "headless", "--", prompt], env_out)
+
+    # Adapter 2: OpenAI Codex CLI (`codex`)
+    if target_cmd == "codex":
+        if not target_args or target_args[0] != "exec":
+            raise ValueError("codex runner read_only_args must begin with 'exec'")
+        write_cmd = ["codex", "exec", "--ephemeral", "--json", "-s", "workspace-write"]
+        model_seen = False
+        effort_seen = False
+        i = 1
+        while i < len(target_args):
+            tok = target_args[i]
+            if tok == "--":
+                raise ValueError("unexpected '--' operand in codex read_only_args")
+            if tok in ALLOWED_CODEX_READ_ONLY_FLAGS_NO_VAL:
+                i += 1
+                continue
+            if tok in ALLOWED_CODEX_READ_ONLY_FLAGS_WITH_VAL:
+                if i + 1 >= len(target_args) or target_args[i + 1].startswith("-"):
+                    raise ValueError(f"missing value for codex flag {tok!r}")
+                i += 2
+                continue
+            if tok == "-m" or tok == "--model":
+                if model_seen or i + 1 >= len(target_args):
+                    raise ValueError(
+                        "malformed or duplicate -m/--model in codex runner"
+                    )
+                model_val = target_args[i + 1]
+                if not SAFE_MODEL_RE.fullmatch(model_val):
+                    raise ValueError(f"invalid codex model identifier: {model_val!r}")
+                write_cmd.extend(["-m", model_val])
+                model_seen = True
+                i += 2
+                continue
+            if tok == "-c" or tok == "--config":
+                if effort_seen or i + 1 >= len(target_args):
+                    raise ValueError(
+                        "malformed or duplicate -c/--config in codex runner"
+                    )
+                cfg_val = target_args[i + 1]
+                if cfg_val.startswith("-"):
+                    raise ValueError("option-shaped value for codex -c override")
+                write_cmd.extend(["-c", _parse_codex_config_override(cfg_val)])
+                effort_seen = True
+                i += 2
+                continue
+            raise ValueError(f"unsupported codex read_only_args token: {tok!r}")
         if out_file is not None:
             write_cmd.extend(["-o", str(out_file)])
-        write_cmd.append(prompt)
-        return ("codex", write_cmd, {})
+        write_cmd.extend(["--", prompt])
+        return ("codex", write_cmd, dict(forwarded_env))
 
     raise ValueError(
-        f"unsupported runner {runner_id!r} (command={cmd!r}); "
+        f"unsupported runner {runner_id!r} (command={target_cmd!r}); "
         "only explicit trusted adapters ('dsh', 'codex') are permitted for write dispatch"
     )
 
@@ -348,6 +573,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     allowlist = normalize_allowlist(args.allow)
     runner_id, runner_cfg = resolve_runner(cfg, args.runner)
     prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+    out_file = Path(args.out_file) if args.out_file else None
+    # Validate adapter BEFORE provisioning any worktree to prevent orphaned worktrees on failure.
+    adapter_kind, exec_cmd, extra_env = build_trusted_write_adapter(
+        runner_id, runner_cfg, prompt=prompt, out_file=out_file
+    )
 
     wt_path: Path
     if args.create_worktree:
@@ -373,12 +603,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             .strip()
         )
 
-    out_file = Path(args.out_file) if args.out_file else None
-    adapter_kind, exec_cmd, extra_env = build_trusted_write_adapter(
-        runner_id, runner_cfg, prompt=prompt, out_file=out_file
-    )
-
     env = os.environ.copy()
+    if adapter_kind == "codex":
+        env.pop("DSH_PERMISSION_MODE", None)
     env.update(extra_env)
     temp_dsh_home: Path | None = None
     if adapter_kind == "dsh" and args.isolate_dsh_home:

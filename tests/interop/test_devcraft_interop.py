@@ -1577,6 +1577,193 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertEqual(json.loads(res_cln.stdout)["status"], "REMOVED")
             self.assertFalse(wt_path.exists())
 
+    def test_relay_dispatch_env_unwrapping_hardening_and_orphan_guard(self) -> None:
+        import importlib.util
+
+        dispatch_script = (
+            REPO_ROOT
+            / "skills"
+            / "collab"
+            / "relay-dispatch"
+            / "scripts"
+            / "dispatch_worker.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "dispatch_worker", dispatch_script
+        )
+        assert spec is not None and spec.loader is not None
+        dw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dw)
+
+        # 1. env-wrapped codex with proxy vars + -m + -c model_reasoning_effort succeeds
+        kind, cmd, env = dw.build_trusted_write_adapter(
+            "codex_astra",
+            {
+                "command": "env",
+                "read_only_args": [
+                    "http_proxy=http://127.0.0.1:7890",
+                    "HTTPS_PROXY=http://127.0.0.1:7890",
+                    "no_proxy=localhost,127.0.0.1",
+                    "codex",
+                    "exec",
+                    "--ephemeral",
+                    "-s",
+                    "read-only",
+                    "-m",
+                    "gpt-6.3-astra",
+                    "-c",
+                    'model_reasoning_effort="high"',
+                ],
+            },
+            prompt="-leading-dash-prompt",
+        )
+        self.assertEqual(kind, "codex")
+        self.assertEqual(env["http_proxy"], "http://127.0.0.1:7890")
+        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:7890")
+        self.assertEqual(env["no_proxy"], "localhost,127.0.0.1")
+        self.assertIn("-m", cmd)
+        self.assertIn("gpt-6.3-astra", cmd)
+        self.assertIn('model_reasoning_effort="high"', cmd)
+        self.assertEqual(cmd[-2:], ["--", "-leading-dash-prompt"])
+
+        # 2. env-wrapped dsh with leading -- and proxy preserves proxy & forces workspace-write
+        kind_d, cmd_d, env_d = dw.build_trusted_write_adapter(
+            "dsh_flash",
+            {
+                "command": "/usr/bin/env",
+                "read_only_args": [
+                    "--",
+                    "http_proxy=http://127.0.0.1:7890",
+                    "DSH_PERMISSION_MODE=read-only",
+                    "dsh",
+                    "--profile",
+                    "headless",
+                ],
+            },
+            prompt="hello",
+        )
+        self.assertEqual(kind_d, "dsh")
+        self.assertEqual(env_d["http_proxy"], "http://127.0.0.1:7890")
+        self.assertEqual(env_d["DSH_PERMISSION_MODE"], "workspace-write")
+        self.assertEqual(cmd_d, ["dsh", "--profile", "headless", "--", "hello"])
+
+        # 3. Exhaustive security rejections (fail closed)
+        bad_configs = [
+            # Disallowed env key (LD_PRELOAD)
+            {
+                "command": "env",
+                "read_only_args": ["LD_PRELOAD=/tmp/x.so", "codex", "exec"],
+            },
+            # DSH_PERMISSION_MODE on codex
+            {
+                "command": "env",
+                "read_only_args": ["DSH_PERMISSION_MODE=read-only", "codex", "exec"],
+            },
+            # env flags before executable (-i, -u)
+            {"command": "env", "read_only_args": ["-i", "codex", "exec"]},
+            # KEY=val -- cmd (rejected by GNU env)
+            {
+                "command": "env",
+                "read_only_args": [
+                    "http_proxy=http://127.0.0.1:7890",
+                    "--",
+                    "codex",
+                    "exec",
+                ],
+            },
+            # Nested env
+            {"command": "env", "read_only_args": ["env", "codex", "exec"]},
+            # Conflicting proxy case variants
+            {
+                "command": "env",
+                "read_only_args": [
+                    "http_proxy=http://127.0.0.1:7890",
+                    "HTTP_PROXY=http://127.0.0.1:9999",
+                    "codex",
+                    "exec",
+                ],
+            },
+            # Proxy URL with credentials
+            {
+                "command": "env",
+                "read_only_args": [
+                    "http_proxy=http://u:secret@127.0.0.1:7890",
+                    "codex",
+                    "exec",
+                ],
+            },
+            # Wildcard no_proxy bypass
+            {"command": "env", "read_only_args": ["no_proxy=*", "codex", "exec"]},
+            # 'dsh' appearing only as -m value on codex (must NOT route to dsh; also unsupported unknown cmd)
+            {"command": "env", "read_only_args": ["other", "-m", "dsh"]},
+            # Sandbox-escape -c override on codex
+            {
+                "command": "codex",
+                "read_only_args": ["exec", "-c", 'sandbox_mode="danger-full-access"'],
+            },
+            # Non-headless dsh profile
+            {"command": "dsh", "read_only_args": ["--profile", "tui"]},
+            # Non-exec codex subcommand
+            {"command": "codex", "read_only_args": ["login"]},
+            # Empty env value
+            {"command": "env", "read_only_args": ["http_proxy=", "codex", "exec"]},
+        ]
+        for bad_cfg in bad_configs:
+            with self.assertRaises(ValueError, msg=f"should reject {bad_cfg}"):
+                dw.build_trusted_write_adapter("bad", bad_cfg, prompt="hi")
+
+        # 4. Adapter validation runs BEFORE worktree creation (no orphaned worktree on failure)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "main")
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "init")
+            wt_root = tmp_path / "wts"
+            cfg_file = tmp_path / "worker.toml"
+            cfg_file.write_text(
+                "schema_version = 1\n"
+                'status = "configured"\n\n'
+                "[human.autonomy]\n"
+                'code_edits = "auto"\n'
+                'destructive_or_git = "auto"\n\n'
+                "[runners.bad_codex]\n"
+                'command = "codex"\n'
+                'model_family = "openai"\n'
+                'read_only_args = ["exec", "-c", "sandbox_mode=\\"danger-full-access\\""]\n\n'
+                "[roles]\n"
+                'preferred_workers = ["bad_codex"]\n'
+                "max_parallel_workers = 4\n"
+                f'worktree_root = "{wt_root}"\n',
+                encoding="utf-8",
+            )
+            prompt_file = tmp_path / "p.txt"
+            prompt_file.write_text("do it\n", encoding="utf-8")
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_file),
+                    "run",
+                    "--create-worktree",
+                    "should_not_exist",
+                    "--repo",
+                    str(repo),
+                    "--prompt-file",
+                    str(prompt_file),
+                    "--allow",
+                    "a.py",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertFalse((wt_root / "should_not_exist").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
