@@ -78,5 +78,5 @@ Cap each digest at **3–5 high-signal items**. Drop any paper/repo that lacks a
   - **What's New**: <1 sentence on core mechanism or empirical delta over prior baseline>.
   - **Why It Matters to `<project_id>`**: <1 sentence linking directly to an active bottleneck, baseline, or design choice>.
 
-Note: <1 unified plain-language line stating shared evidence scope, e.g., summarized from abstracts; linked repositories not yet audited.>
+Note: <optional—omit when no caveats apply; otherwise 1 unified plain-language line stating shared unverified/depth bounds, e.g., summarized from abstracts; linked repositories not yet audited. Never re-list passing verified items.>
 ```

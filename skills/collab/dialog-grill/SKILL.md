@@ -12,7 +12,7 @@ Resolve ambiguous requirements and hidden architectural trade-offs with the huma
 
 1. **Read repository ground truth and actively search external practice**:
    - Inspect root `AGENTS.md`, relevant source modules, and existing configs so you never ask the human a question already answered by the codebase.
-   - Whenever open design discussions, architecture trade-offs, plan shaping, or tool/pattern choices depend on external practice, evolving paradigms, or potentially stale facts, proactively run targeted web searches anchored to the **system current date** (reusing already-verified session sources where valid; disclosing freshness limits when offline) rather than relying purely on internal analysis.
+   - Upon entering design discussions, architecture trade-offs, or plan shaping, default to targeted web searches anchored to the **system current date** to bring in external literature, empirical studies, and documented failure modes, then critically verify and adapt them against repository constraints (reuse already-verified session sources; disclose freshness limits when offline).
 2. **Classify defaults vs. interface boundaries (prevent multi-agent drift and speculative wrappers)**:
    - **Concrete default / single path**: bind directly to one concrete implementation and dependency—do not introduce speculative wrapper layers until at least two real consumers or a confirmed change axis exist.
    - **Known multi-implementation or volatile external boundary** (storage, model providers, notification sinks): freeze a minimal narrow interface or schema contract up front so downstream agents implement inside it without picking conflicting dependencies.

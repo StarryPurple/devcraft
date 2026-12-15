@@ -6,12 +6,12 @@ disable-model-invocation: true
 
 # Bounded Worktree Leaf Dispatch (`relay-dispatch`)
 
-Delegate well-scoped, decoupled leaf implementation tasks safely without triggering parallel implicit-decision collisions (`Actions as Decisions`). Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/worktree-checklist.md](references/worktree-checklist.md).
+Delegate well-scoped, decoupled leaf implementation tasks safely without triggering parallel implicit-decision collisions (`Actions as Decisions`). Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/orchestration-invariants.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/worktree-checklist.md](references/worktree-checklist.md).
 
 ## Eligibility Gate (Stop Before Dispatching)
 
 1. **Skip delegation and implement single-threaded** if the change is `<~50` lines, alters shared cross-module interfaces, or couples with concurrent edits in another worktree.
-2. Cap concurrent mutating worktrees at `roles.max_parallel_workers` (1–6, default `2`; keep `2–3` for normal coupled repos and use `4–6` only for strictly interface-locked, file-disjoint leaves; read-only fan-out is outside this cap).
+2. Respect the worker-local `roles.max_parallel_workers` budget (`>= 1`, default `2`; no static global ceiling) alongside structural decomposability, scale-matched fan-in/verification capacity, and host/API backpressure—for large decoupled fan-outs (`N >> 10`), move dispatch and reduction into deterministic workflow code rather than manual coordinator turns.
 3. Confirm target `AGENTS.md` permits automated code edits on the scoped paths. Note that a linked `git worktree` isolates the checkout directory but does not kernel-enforce per-file allowlists—strict allowlist enforcement happens in step 3 below before integration.
 
 ## Workflow

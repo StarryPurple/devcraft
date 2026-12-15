@@ -21,9 +21,9 @@ destructive_or_git = "confirm" # auto | confirm
 # Register local CLI runners discovered on this machine:
 # [runners.example_cli]
 # command = "codex"
-# model_family = "openai"     # openai | anthropic | google | other
+# model_family = "openai"     # concrete vendor slug (e.g., openai | anthropic | google | deepseek); avoid collapsing distinct vendors into "other"
 # read_only_args = ["exec", "--ephemeral", "-s", "read-only"]
-# counter_bias = ""           # optional 1-line positive-anchored note; see $DEVCRAFT_HOME/protocols/collaboration/model-profiles.md
+# counter_bias = ""           # optional single-line positive-anchored note; see $DEVCRAFT_HOME/protocols/collaboration/model-profiles.md
 
 [roles]
 preferred_reviewers = []

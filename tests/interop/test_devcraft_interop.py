@@ -267,6 +267,9 @@ class TestDevcraftInterop(unittest.TestCase):
 
             proto_dir = fake_home / ".config" / "devcraft" / "protocols"
             self.assertTrue(
+                (proto_dir / "collaboration" / "orchestration-invariants.md").is_file()
+            )
+            self.assertTrue(
                 (proto_dir / "collaboration" / "adversarial-review.md").is_file()
             )
             self.assertTrue(
@@ -746,12 +749,17 @@ class TestDevcraftInterop(unittest.TestCase):
             'destructive_or_git = "confirm"\n\n'
             "[runners.codex_cli]\n"
             'command = "codex"\n'
-            'model_family = "openai-gpt"\n'
+            'model_family = "openai"\n'
             'read_only_args = ["exec", "--sandbox", "read-only"]\n'
             'counter_bias = "surface silent edge-case regressions"\n\n'
+            "[runners.dsh_flash]\n"
+            'command = "env"\n'
+            'model_family = "deepseek"\n'
+            'read_only_args = ["DSH_PERMISSION_MODE=read-only", "dsh", "--profile", "headless"]\n'
+            'counter_bias = ""\n\n'
             "[roles]\n"
-            'preferred_reviewers = ["codex_cli"]\n'
-            'preferred_council = ["codex_cli"]\n'
+            'preferred_reviewers = ["codex_cli", "dsh_flash"]\n'
+            'preferred_council = ["dsh_flash", "codex_cli"]\n'
             'preferred_workers = ["codex_cli"]\n'
             "max_parallel_workers = 2\n"
             'worktree_root = "~/.cache/devcraft/worktrees"\n'
@@ -786,6 +794,7 @@ class TestDevcraftInterop(unittest.TestCase):
             info1 = json.loads(p1.stdout)
             self.assertEqual(info1["status"], "missing")
             self.assertFalse(info1["codex_shadowed_by_override"])
+            self.assertIn("dsh", info1["available_clis"])
 
             # 2. Non-empty AGENTS.override.md triggers shadowing detection and apply stderr warning.
             (codex_dir / "AGENTS.override.md").write_text(
@@ -843,11 +852,11 @@ class TestDevcraftInterop(unittest.TestCase):
                 "begins on line 1 with `[DEVCRAFT-RELAY-ENVELOPE]`", claude_after
             )
             self.assertIn(
-                "web-search stale/external topics anchored to system date",
+                "web-search (verify/adapt) on discussion/design entry by system date",
                 claude_after,
             )
             self.assertIn(
-                "silence passing maintenance/execution plumbing",
+                "hide routine execution/passing-check noise, expose falsified hypotheses (with bounds) & decision seams",
                 claude_after,
             )
             self.assertIn("unrequested did-not-touch lists", claude_after)
@@ -1100,7 +1109,7 @@ class TestDevcraftInterop(unittest.TestCase):
 
             # 9. Role list rejects bare strings & unknown runners; dotted runner IDs round-trip.
             bad_role_str = sample_worker_toml.replace(
-                'preferred_reviewers = ["codex_cli"]',
+                'preferred_reviewers = ["codex_cli", "dsh_flash"]',
                 'preferred_reviewers = "codex_cli"',
             )
             res_bad_str = subprocess.run(
@@ -1235,34 +1244,34 @@ class TestDevcraftInterop(unittest.TestCase):
                 "Rule 10: keep output crisp.", claude_md.read_text(encoding="utf-8")
             )
 
-            # 12. max_parallel_workers allows 1..6 and rejects values > 6.
-            six_workers_toml = sample_worker_toml.replace(
-                "max_parallel_workers = 2", "max_parallel_workers = 6"
+            # 12. max_parallel_workers allows arbitrary positive integers (>= 1) and rejects < 1.
+            hundred_workers_toml = sample_worker_toml.replace(
+                "max_parallel_workers = 2", "max_parallel_workers = 100"
             )
-            res_six = subprocess.run(
+            res_hundred = subprocess.run(
                 [sys.executable, str(bind_script), "apply", "--stdin"],
-                input=six_workers_toml,
+                input=hundred_workers_toml,
                 cwd=neutral_cwd,
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertEqual(res_six.returncode, 0, msg=res_six.stderr)
-            seven_workers_toml = sample_worker_toml.replace(
-                "max_parallel_workers = 2", "max_parallel_workers = 7"
+            self.assertEqual(res_hundred.returncode, 0, msg=res_hundred.stderr)
+            zero_workers_toml = sample_worker_toml.replace(
+                "max_parallel_workers = 2", "max_parallel_workers = 0"
             )
-            res_seven = subprocess.run(
+            res_zero = subprocess.run(
                 [sys.executable, str(bind_script), "apply", "--stdin"],
-                input=seven_workers_toml,
+                input=zero_workers_toml,
                 cwd=neutral_cwd,
                 env=env,
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            self.assertNotEqual(res_seven.returncode, 0)
-            self.assertIn("between 1 and 6", res_seven.stderr)
+            self.assertNotEqual(res_zero.returncode, 0)
+            self.assertIn("positive integer (>= 1)", res_zero.stderr)
 
 
 if __name__ == "__main__":

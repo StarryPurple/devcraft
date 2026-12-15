@@ -4,10 +4,10 @@ Call-time guidance for authoring `counter_bias` lines in `${DEVCRAFT_CONFIG:-~/.
 
 ## Authoring Rules (Positive Anchoring First)
 
-1. **Decouple from brittle version names**: anchor `counter_bias` to observable failure modes of a runner role rather than marketing labels, and re-verify when switching model snapshots.
+1. **Decouple from brittle version names & volatile pricing**: anchor `counter_bias` to observable failure modes of a runner role rather than marketing labels, token prices, or latency multipliers, and re-verify when switching model snapshots.
 2. **Positive archetype + targeted boundary**: define the exact posture expected in one short positive clause, then add at most one concrete exclusion (per [expression-invariants.md](../communication/expression-invariants.md)). Avoid sprawling "do not ..." ban-lists.
 3. **Subordinate to `Policy Ref` and boundary safety**: `counter_bias` never weakens repository `AGENTS.md`, test verification, or real system-boundary input validation.
-4. **Stay inside 1–2 lines**: keep each runner's `counter_bias` concise so the envelope's `Objective & Spec`, `Target Scope`, and `Verification` remain the dominant signal.
+4. **Single physical line (`worker.toml` contract)**: `bind_worker.py` enforces a single-line string (no embedded newlines) per runner `counter_bias` so the envelope's `Objective & Spec`, `Target Scope`, and `Verification` remain the dominant signal.
 
 ## Behavioral Counter-Bias Archetypes
 
@@ -20,6 +20,8 @@ Select or adapt the entry matching the failure mode you actually observe on a lo
 | **Scope drift & opportunistic refactoring** | `Execute strictly inside Target Scope and Write Boundary; log adjacent issues as out-of-scope notes without editing untouched files.` | Merge conflicts and unrequested churn in `relay-dispatch` |
 | **Premature convergence on first hypothesis** | `Evaluate at least two competing root causes against repository code before concluding; mark unexecuted claims explicitly as hypotheses.` | Tunnel vision in `relay-council` diagnosis |
 | **Prose bloat & ungrounded superlatives** | `Return high-signal findings with exact paths, bounded comparisons, and direct positive statements; omit filler narration and ungrounded superlatives.` | Noisy handoff summaries that waste primary context |
+| **Fast-pass omission of hard limits & config drift** | `Verify numeric ceilings, validator rules, startup side effects, and cross-file identifier parity against exact file:line quotes before concluding; mark unchecked scopes explicitly.` | Shallow fast-tier skims missing test/config boundaries |
+| **Fragmented reads & reasoning/output verbosity** | `Batch independent file reads in the opening turn to preserve prefix cache, then return only decision-changing findings within the output word budget; omit exploratory narration.` | Uncached multi-round read tax and oversized cold-subagent output |
 
 ## Calibration Loop
 

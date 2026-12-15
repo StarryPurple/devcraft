@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 
 BEGIN_MARKER = "<!-- begin:devcraft-human -->"
 END_MARKER = "<!-- end:devcraft-human -->"
-CANDIDATE_CLIS = ("claude", "codex", "herdr", "gemini")
+CANDIDATE_CLIS = ("claude", "codex", "dsh", "herdr", "gemini")
 
 ALLOWED_TOP_KEYS = {"schema_version", "status", "human", "runners", "roles"}
 ALLOWED_STATUS = {"configured", "disabled"}
@@ -295,8 +295,8 @@ def validate_worker_dict(data: dict[str, Any]) -> dict[str, Any]:
     if unknown_roles:
         raise BindError(f"unknown [roles] keys: {sorted(unknown_roles)}")
     max_pw = roles_raw.get("max_parallel_workers", 2)
-    if type(max_pw) is not int or not (1 <= max_pw <= 6):
-        raise BindError("roles.max_parallel_workers must be an integer between 1 and 6")
+    if type(max_pw) is not int or max_pw < 1:
+        raise BindError("roles.max_parallel_workers must be a positive integer (>= 1)")
     wt_root = roles_raw.get("worktree_root", "~/.cache/devcraft/worktrees")
     if not isinstance(wt_root, str) or not wt_root or "\n" in wt_root:
         raise BindError("roles.worktree_root must be a non-empty string")
@@ -393,8 +393,8 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
     )
     body_lines = [
         BEGIN_MARKER,
-        f"- Style: {lang_clause}{h['verbosity']} verbosity; direct answer first, positive definitions, audience-prior projection, medium-matched hierarchy.",
-        f"- Rigor: Separate executed facts from hypotheses; web-search stale/external topics anchored to system date; silence passing maintenance/execution plumbing; omit ungrounded superlatives, redundant signposts, and unrequested did-not-touch lists; no sycophancy ({h['pushback_style']} pushback on repo-fact conflicts).",
+        f"- Style: {lang_clause}{h['verbosity']} verbosity; direct answer first, positive definitions, medium-matched hierarchy (hide paths in links/side-channels).",
+        f"- Rigor: Separate facts from hypotheses; web-search (verify/adapt) on discussion/design entry by system date; hide routine execution/passing-check noise, expose falsified hypotheses (with bounds) & decision seams; omit superlatives, signposts, and unrequested did-not-touch lists; no sycophancy ({h['pushback_style']} pushback on repo conflicts).",
         f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; weigh reversibility/blast radius within authority; decide firmly or give minimal facts. On explicit devcraft alignment request, read only `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` non-recursively (keep inline baseline if unreadable).",
     ]
     for rule in h["custom_rules"]:

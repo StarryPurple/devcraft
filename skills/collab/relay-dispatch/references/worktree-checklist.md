@@ -4,9 +4,10 @@
 [DEVCRAFT-RELAY-ENVELOPE]
 Role: BOUNDED_WORKER (isolated git worktree — do NOT run git commit/push or ask interactive questions)
 Repo Root: <ABSOLUTE_WORKTREE_PATH>
-Policy Ref: <BASE_COMMIT_SHA>
+Policy Ref: <RESOLVED_COMMIT_SHA>
 Target Scope: <LOCKED_MODULE_AND_INTERFACE_SPEC>
 Write Boundary: WORKTREE + ALLOWLIST (post-hoc audited) -> <COMMA_SEPARATED_REL_PATHS>
+Output Language: <EXPLICIT_OR_REPO_PRIMARY_OR_EN> (observable output only; keep schema keys, identifiers, commands, and verbatim evidence literal)
 
 Objective & Spec:
 <EXACT_BEHAVIOR_AND_SIGNATURE_CONTRACT>

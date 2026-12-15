@@ -7,13 +7,13 @@ description: "Run a single-round cold cross-model read-only adversarial review u
 
 Execute a single-round, context-isolated read-only review across a **different `model_family`** to defeat single-model Degeneration-of-Thought, then audit every reviewer claim against repository ground truth.
 
-Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/envelope-template.md](references/envelope-template.md).
+Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/orchestration-invariants.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adversarial-review.md`, `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/handoff-envelope.md`, and [references/envelope-template.md](references/envelope-template.md).
 
 ## Workflow
 
 1. **Resolve runner and verify isolation guarantees**:
    - Read `${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}/worker.toml` if readable (never launch onboarding questionnaires if missing or sandbox-blocked).
-   - Pick the first available runner in `roles.preferred_reviewers` whose `model_family` differs from the active host session's model family.
+   - Select verification depth **upfront by inherent task risk** (explicitly pick a high-precision verifier for security, concurrency, schema/protocol, or release-blocking diffs rather than relying on a clean fast pass to escalate); otherwise pick the first available runner in `roles.preferred_reviewers` whose `model_family` differs from the active host session's model family.
    - If no heterogeneous external runner is configured or launch fails (sandbox/auth/offline), report the exact error and ask whether to elevate permissions, use a fresh read-only native subagent labeled `cold-native-same-model`, or run an explicit `self-audit (same-model fallback)`—never silently substitute same-model or warm-context review as cross-model review.
 
 2. **Pin resolved SHAs for `Policy Ref` and `Target Scope`**:
@@ -22,9 +22,9 @@ Read `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/protocols/collaboration/adve
    - If `Target Scope` modifies a gate or test script listed under `Verification`, run the trusted checker from `Policy Ref` or `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/gates/`, or require `UNVERIFIED` disclosure.
 
 3. **Assemble `[DEVCRAFT-RELAY-ENVELOPE]` in leaf mode**:
-   - Use [references/envelope-template.md](references/envelope-template.md) and launch the runner with enforced read-only flags (e.g., `codex exec --ephemeral -s read-only`).
+   - Use [references/envelope-template.md](references/envelope-template.md) and launch the runner with enforced read-only flags (e.g., `codex exec --ephemeral -s read-only`). Set `Output Language` to the repository's `language_primary` (or `en` for code repos) without steering internal thinking language, include a compact `Output Budget`, and capture raw stdout (plus optional `--json` usage telemetry) via parent side-channel handles so the host avoids multi-round full-report rereads.
    - When reviewing code or documentation, embed the domain checklist from `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/skills/codebase/codebase-review/SKILL.md` or `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/skills/docs/doc-verify/SKILL.md` in **leaf single-process mode** (forbidding the reviewer from spawning nested subagents or asking human questions).
 
 4. **Mandatory Second-Pass Anti-Sycophancy Audit**:
-   - Inspect every cited `path:line` against the pinned review snapshot (flagging if the working tree drifted since dispatch) before accepting any finding.
+   - Inspect every cited `path:line` against the pinned review snapshot (flagging if the working tree drifted since dispatch) in batched reads before accepting any finding; preserve substantiated minority findings and overflow disclosures during reduction.
    - Classify each point into **Adopt** (verified defect/contract break), **Reframe** (real risk with over-engineered fix), or **Reject** (false premise, boilerplate, or out-of-scope churn), and present the audited table to the human.

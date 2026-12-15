@@ -21,7 +21,7 @@ Calibrate personal **Human ↔ Agent** preferences and **Agent ↔ Agent** runne
 
 Run `python3 <skill_dir>/scripts/bind_worker.py probe --json` to inspect:
 - Existing `worker.toml` status (`missing`, `configured`, `disabled`, `invalid`).
-- Available CLI binaries on `PATH` (`claude`, `codex`, `herdr`, `gemini`)—never inspect API keys, auth tokens, or `.env` files.
+- Available CLI binaries on `PATH` (`claude`, `codex`, `dsh`, `herdr`, `gemini`)—never inspect API keys, auth tokens, or `.env` files.
 - Client global instruction file state, including whether `${CODEX_HOME:-~/.codex}/AGENTS.override.md` shadows `AGENTS.md`.
 
 ### 2. One-time Worker Grill (ask only human decisions)
@@ -33,8 +33,8 @@ Present detected CLIs concisely, then confirm:
    - Graded autonomy (`[human.autonomy]`: `read_and_test`, `code_edits`, `destructive_or_git` as `auto` or `confirm`).
    - Short personal rules (`custom_rules`, recommended `<=5`; exceeding warns on stderr rather than rejecting), or opt out (`--disable` records `status = "disabled"` so no future prompt nags).
 2. **Multi-agent runner & role bindings (`[runners]`, `[roles]`)**:
-   - Map installed CLIs to `model_family` (`openai`, `anthropic`, `google`, `other`), read-only flags, and optional 1-line `counter_bias` (see `$DEVCRAFT_HOME/protocols/collaboration/model-profiles.md` for positive-anchored templates; start empty until an observable failure mode recurs).
-   - Select `preferred_reviewers`, `preferred_council`, `preferred_workers`, `max_parallel_workers` (1–6 mutating worktrees; default `2`, `2–3` normally and `4–6` only for strictly disjoint leaves; read-only fan-out is outside this cap), and `worktree_root`.
+   - Map installed CLIs (or arbitrary local executables/wrappers) to concrete vendor `model_family` slugs (e.g., `openai`, `anthropic`, `google`, `deepseek`—avoid collapsing distinct providers into `"other"`), read-only flags, and an optional single-line `counter_bias` (see `$DEVCRAFT_HOME/protocols/collaboration/model-profiles.md` for positive-anchored templates; start empty until an observable failure mode recurs).
+   - Select `preferred_reviewers`, `preferred_council`, `preferred_workers`, `max_parallel_workers` (positive integer `>= 1`, default `2`; worker-local host-resource concurrency budget with no static upper ceiling), and `worktree_root`.
 3. **Optional client managed blocks**:
    - Confirm which user-level global instruction files (if any) should receive the `<!-- begin:devcraft-human -->` block (recommended `<=15` lines; exceeding warns on stderr). Warn if `AGENTS.override.md` is non-empty in `CODEX_HOME`.
 
