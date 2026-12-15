@@ -27,6 +27,10 @@ Shape content for **human comprehension, narrative clarity, and medium-native vi
    - Omit zero-gain verbal signposts (`Conclusion:`, `Summary:`, `一句话总结`) when headings or line-start position already establish emphasis.
    - Expand into adjacent domains or add examples only when the expansion yields actionable value that outweighs the added scope entropy.
 
+4. **Fact vs. narrative visuals (all presentation media)**:
+   - Generate factual diagrams (architecture, dataflow, state machines, quantitative charts, or mixed diagrams embedding real topology) from structured editable source paired with a concise text equivalent of key relationships (preventing spatial proximity from implying false causality and preserving degraded-medium accessibility).
+   - Narrative visuals (covers, conceptual metaphors) never carry sole factual claims; optional visual critique is bounded to a single-round cold heterogeneous VLM pass subject to privacy/trust-boundary clearance (never sending unredacted internal secrets to untrusted external APIs). Keep repository token budgets on the file-architecture axis and retain `< 5`-second scan discipline on slides.
+
 ## Medium-Specific Rendering Split
 
 Choose the track matching the final rendered medium; never blend slide layout rules with long-form Markdown report rules.
@@ -43,6 +47,8 @@ Choose the track matching the final rendered medium; never blend slide layout ru
 - **Assertion-Evidence slide titles**: state one verifiable takeaway per slide title rather than generic topic labels (`Architecture Overview`).
 - **One core claim per slide**: match visual weight to conceptual independence; split distinct arguments across slides rather than compressing dense tables or multi-paragraph prose onto one frame.
 - **Separate visual layer from speaker notes**: keep on-slide text scannable in `< 5` seconds (visuals, diagrams, short anchor phrases) and place transitions, caveats, and spoken narration strictly in speaker notes.
+
+**Cross-Track Degraded Plain-Text / Weak-IM Overlay** *(rendering adapter, not a separate writing track)*: when projecting Track A or Track B content onto channels that strip or break Markdown rendering, project from the same semantic source without renderer-dependent Markdown syntax, using blank-line grouping, indentation, and explicit labeled lines; attach a side-channel handle only when a downstream consumer exists.
 
 ## Workflow
 

@@ -19,19 +19,18 @@ LIST_BUDGETS=0
 NO_GIT=0
 
 usage() {
-  cat <<'EOF'
-Usage: check-docs.sh [options]
-  --root <dir>         Target repository root (default: .)
-  --config <path>      Config file path (default: <root>/.config/devcraft.toml or .json)
-  --ci                 CI mode: requires git worktree and --base-ref (or DEVCRAFT_DOCS_BASE_REF) != HEAD; incompatible with --seal and --no-git
-  --base-ref <ref>     Git baseline ref for append-only archive seal checks
-  --seal               Verify existing seals, then rewrite path-sorted manifest.sha256; incompatible with --ci
-  --probes             Emit advisory EN/ZH lexical recall diagnostics (BD901; never changes exit code)
-  --list-budgets       Also print token usage for every configured budget= entry (enforces BD010 only when feature_budgets=true)
-  --no-git             Run without git (disables tracked-scratch BD001, baseline BD041, and .gitmodules BD903; incompatible with --ci)
-  --version            Print gate kit version and exit 0
-  -h, --help           Show this help
-EOF
+  printf '%s\n' \
+    'Usage: check-docs.sh [options]' \
+    '  --root <dir>         Target repository root (default: .)' \
+    '  --config <path>      Config file path (default: <root>/.config/devcraft.toml or .json)' \
+    '  --ci                 CI mode: requires git worktree and --base-ref (or DEVCRAFT_DOCS_BASE_REF) != HEAD; incompatible with --seal and --no-git' \
+    '  --base-ref <ref>     Git baseline ref for append-only archive seal checks' \
+    '  --seal               Verify existing seals, then rewrite path-sorted manifest.sha256; incompatible with --ci' \
+    '  --probes             Emit advisory EN/ZH lexical recall diagnostics (BD901; never changes exit code)' \
+    '  --list-budgets       Also print token usage for every configured budget= entry (enforces BD010 only when feature_budgets=true)' \
+    '  --no-git             Run without git (disables tracked-scratch BD001, baseline BD041, and .gitmodules BD903; incompatible with --ci)' \
+    '  --version            Print gate kit version and exit 0' \
+    '  -h, --help           Show this help'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -268,9 +267,8 @@ if [[ "$DUAL_CONFIG_COLLISION" -eq 1 ]]; then
   exit 1
 fi
 
-CFG_OUT_FILE="$(mktemp)"
 CFG_RC=0
-"$PYTHON_BIN" - "$CONFIG_PATH" >"$CFG_OUT_FILE" <<'PYEOF' || CFG_RC=$?
+CFG_PY_SCRIPT='
 import json
 import os
 import stat
@@ -325,7 +323,7 @@ if ext == ".json":
         obj = {}
         for k, v in pairs:
             if k in obj:
-                raise ValueError(f"duplicate JSON key '{k}'")
+                raise ValueError(f"duplicate JSON key \x27{k}\x27")
             obj[k] = v
         return obj
 
@@ -342,7 +340,7 @@ elif ext == ".toml":
             import tomli as tomllib
         except ModuleNotFoundError:
             sys.stderr.write(
-                "check-docs.sh: Python 3.10 requires 'tomli' to parse TOML configs\n"
+                "check-docs.sh: Python 3.10 requires \x27tomli\x27 to parse TOML configs\n"
             )
             raise SystemExit(2)
     try:
@@ -351,7 +349,7 @@ elif ext == ".toml":
         emit("ERR", "config", f"invalid TOML in config ({exc})")
         raise SystemExit(3)
 else:
-    emit("ERR", "config", f"unsupported config extension '{ext}' (expected .toml or .json)")
+    emit("ERR", "config", f"unsupported config extension \x27{ext}\x27 (expected .toml or .json)")
     raise SystemExit(3)
 
 if not isinstance(data, dict):
@@ -364,7 +362,7 @@ if type(version) is not int or version != 1:
 
 allowed_root = {"schema_version", "docs", "env"}
 for rk in sorted(set(data) - allowed_root):
-    emit("ERR", rk, f"unknown top-level key '{rk}' (allowed: schema_version, docs, env)")
+    emit("ERR", rk, f"unknown top-level key \x27{rk}\x27 (allowed: schema_version, docs, env)")
 
 if "env" in data and not isinstance(data["env"], dict):
     emit("ERR", "env", "[env] section must be a table")
@@ -392,7 +390,7 @@ allowed_docs = {
     "hook_advisory",
 }
 for dk in sorted(set(docs) - allowed_docs):
-    emit("ERR", dk, f"unknown [docs] key '{dk}'")
+    emit("ERR", dk, f"unknown [docs] key \x27{dk}\x27")
 
 for sk in ("kit_version", "language_mode", "language_primary"):
     if sk in docs:
@@ -409,7 +407,7 @@ if "features" in docs:
     else:
         allowed_feats = {"notes", "empirical_records", "archive_seal", "budgets"}
         for fk in sorted(set(feats) - allowed_feats):
-            emit("ERR", f"features.{fk}", f"unknown feature flag '{fk}'")
+            emit("ERR", f"features.{fk}", f"unknown feature flag \x27{fk}\x27")
         for fk in ("notes", "empirical_records", "archive_seal", "budgets"):
             if fk in feats:
                 fv = feats[fk]
@@ -457,17 +455,14 @@ if "budgets" in docs:
     else:
         for bp, bv in bmap.items():
             if not isinstance(bp, str) or not bp or ":" in bp or bad_scalar(bp):
-                emit("ERR", "budgets", f"invalid budget path key '{bp}'")
+                emit("ERR", "budgets", f"invalid budget path key \x27{bp}\x27")
             elif type(bv) is not int or bv < 1:
-                emit("ERR", "budgets", f"budget for '{bp}' must be a positive integer")
+                emit("ERR", "budgets", f"budget for \x27{bp}\x27 must be a positive integer")
             else:
                 emit("SET", "budget", f"{bp}:{bv}")
-PYEOF
-
-if [[ "$CFG_RC" -eq 2 ]]; then
-  rm -f "$CFG_OUT_FILE"
-  exit 2
-fi
+'
+exec {CFG_FD}< <("$PYTHON_BIN" -c "$CFG_PY_SCRIPT" "$CONFIG_PATH")
+CFG_PID=$!
 
 while IFS=$'\x1f' read -r -d '' rec_tag rec_key rec_val; do
   if [[ "$rec_tag" == "ERR" ]]; then
@@ -494,8 +489,13 @@ while IFS=$'\x1f' read -r -d '' rec_tag rec_key rec_val; do
     hook_required) HOOKS_REQUIRED+=("$rec_val") ;;
     hook_advisory) HOOKS_ADVISORY+=("$rec_val") ;;
   esac
-done <"$CFG_OUT_FILE"
-rm -f "$CFG_OUT_FILE"
+done <&"$CFG_FD"
+exec {CFG_FD}<&-
+wait "$CFG_PID" || CFG_RC=$?
+
+if [[ "$CFG_RC" -eq 2 ]]; then
+  exit 2
+fi
 
 if [[ "$CFG_RC" -ne 0 ]]; then
   if [[ "$FAILURES" -eq 0 ]]; then
@@ -537,7 +537,7 @@ declare -A ALLOWED_CLASSES=()
 if [[ -z "$NOTE_CLASSES" || "$NOTE_CLASSES" == ,* || "$NOTE_CLASSES" == *, ]]; then
   fail "BD002" "$CONFIG_DISPLAY" "invalid note_classes '$NOTE_CLASSES' (expected non-empty comma-separated lowercase kebab-case)"
 else
-  IFS=',' read -ra _cls_arr <<<"$NOTE_CLASSES"
+  IFS=',' read -ra _cls_arr < <(printf '%s\n' "$NOTE_CLASSES")
   for c in "${_cls_arr[@]}"; do
     c="$(printf '%s' "$c" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
     if [[ -z "$c" || ! "$c" =~ ^[a-z0-9-]+$ ]]; then
@@ -818,7 +818,7 @@ fi
 # ---------------------------------------------------------------------------
 # Shared CommonMark awk helpers (fence toggle + exact backtick-run code spans)
 # ---------------------------------------------------------------------------
-read -r -d '' AWK_CM_HELPERS <<'AWK_EOF' || true
+AWK_CM_HELPERS='
 function check_fence(line,    m, fc, fl, rest) {
   if (match(line, /^ ? ? ?(```+|~~~+)/)) {
     m = substr(line, RSTART, RLENGTH)
@@ -874,7 +874,7 @@ function strip_code_spans(s,    out, n, i, k, j, ck, found) {
   }
   return out
 }
-AWK_EOF
+'
 
 # ---------------------------------------------------------------------------
 # 6. Heading anchor index & relative Markdown link checks (BD020, BD021)
@@ -1556,7 +1556,7 @@ invoke_hook() {
           [[ -z "$hline" ]] && continue
           hline="${hline#"$ROOT/"}"
           advise "BD902" "vale" "$hline"
-        done <<<"$hook_out"
+        done < <(printf '%s\n' "$hook_out")
       fi
       if [[ "$rc" -ne 0 ]]; then
         if [[ "$mode" == "required" ]]; then

@@ -1271,6 +1271,24 @@ class TestDevcraftInterop(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res_zero.returncode, 0)
+            for bad_val in ("true", '"auto"'):
+                bad_workers_toml = sample_worker_toml.replace(
+                    "max_parallel_workers = 2", f"max_parallel_workers = {bad_val}"
+                )
+                res_bad = subprocess.run(
+                    [sys.executable, str(bind_script), "apply", "--stdin"],
+                    input=bad_workers_toml,
+                    cwd=neutral_cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(
+                    res_bad.returncode,
+                    0,
+                    msg=f"max_parallel_workers={bad_val} should fail",
+                )
             self.assertIn("positive integer (>= 1)", res_zero.stderr)
 
 

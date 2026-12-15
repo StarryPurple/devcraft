@@ -1497,5 +1497,20 @@ cat >"$R24/.config/devcraft.json" <<'EOF'
 EOF
 assert_fail_with "fail_bd002_duplicate_json_key" "BD002" "$GATE" --root "$R24"
 
+# Case 25: Unwritable TMPDIR (including Bash 4.4/5.0 compat mode) must not break config or check execution
+R25="$TMP_BASE/r25_ro_tmp"
+RO_TMP="$TMP_BASE/nonexistent_tmpdir/sub"
+mkdir -p "$R25/.config"
+cat >"$R25/.config/devcraft.toml" <<'EOF'
+schema_version = 1
+[docs]
+kit_version = "0.2.0"
+EOF
+cat >"$R25/README.md" <<'EOF'
+# Read-only tmp check
+EOF
+assert_pass "pass_readonly_tmpdir_no_mktemp" env BASH_COMPAT=5.0 TMPDIR="$RO_TMP" "$GATE" --root "$R25" --no-git
+assert_pass_with "pass_readonly_tmpdir_help" "Usage:" env BASH_COMPAT=5.0 TMPDIR="$RO_TMP" "$GATE" --help
+
 printf '\nConformance summary: %d passed, %d failed\n' "$PASS_COUNT" "$FAIL_COUNT"
 [[ "$FAIL_COUNT" -eq 0 ]]

@@ -3,9 +3,9 @@
 ```text
 [DEVCRAFT-RELAY-ENVELOPE]
 Role: BLIND_COUNCIL (independent cold analysis — do NOT spawn subagents or ask interactive questions)
-Repo Root: <ABSOLUTE_REPO_ROOT>
-Policy Ref: <RESOLVED_COMMIT_SHA>
-Target Scope: <RELEVANT_SUBSYSTEMS_OR_FILES>
+Repo Root: <ABSOLUTE_REPO_ROOT_OR_PROTOCOL_ROOT>
+Policy Ref: <RESOLVED_COMMIT_SHA | PROTOCOL_BASELINE:<sha-or-digest> | NONE (pre-design)>
+Target Scope: <RELEVANT_SUBSYSTEMS_FILES_OR_PRE_DESIGN_SPEC>
 Write Boundary: READ-ONLY (runner-enforced)
 Output Language: <EXPLICIT_OR_REPO_PRIMARY_OR_EN> (observable output only; keep schema keys, identifiers, commands, and verbatim evidence literal)
 
@@ -14,7 +14,7 @@ Objective & Spec:
 
 Non-Goals:
 - Do not edit files or execute mutating commands.
-- Do not hedge without citing concrete file:line evidence.
+- Do not hedge without citing concrete file:line evidence (or explicit first-principles / failure-mechanism bounds when Target Scope is a code-free pre-design).
 - Batch independent file reads in the opening pass; omit raw file dumps and filler prose.
 
 Verification (read-only commands permitted):
@@ -27,7 +27,7 @@ Output Schema (Output Budget: <= 400-700 words; preserve unique dissents and dis
 STATUS: OK | PARTIAL | BLOCKED
 COMMANDS_RUN: <cmd -> exit_code | NONE>
 DIAGNOSIS_OR_OPTIONS:
-- <claim or option>: backed by <path:line / command evidence>
+- <claim or option>: backed by <path:line / command evidence / failure mechanism>
 RISKS_AND_FAILURE_MODES:
 - <concrete failure scenario>
 RECOMMENDATION:

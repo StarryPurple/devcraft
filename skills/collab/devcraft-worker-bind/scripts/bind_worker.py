@@ -395,7 +395,7 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
         BEGIN_MARKER,
         f"- Style: {lang_clause}{h['verbosity']} verbosity; direct answer first, positive definitions, medium-matched hierarchy (hide paths in links/side-channels).",
         f"- Rigor: Separate facts from hypotheses; web-search (verify/adapt) on discussion/design entry by system date; hide routine execution/passing-check noise, expose falsified hypotheses (with bounds) & decision seams; omit superlatives, signposts, and unrequested did-not-touch lists; no sycophancy ({h['pushback_style']} pushback on repo conflicts).",
-        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; weigh reversibility/blast radius within authority; decide firmly or give minimal facts. On explicit devcraft alignment request, read only `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` non-recursively (keep inline baseline if unreadable).",
+        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; weigh reversibility/impact; decide firmly or stop with facts. On align, read `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` non-recursively (else inline); run cold `relay-council`/`relay-review` on new design/protocol/security work.",
     ]
     for rule in h["custom_rules"]:
         body_lines.append(f"- Personal rule: {rule}")

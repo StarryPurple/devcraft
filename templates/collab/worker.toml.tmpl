@@ -29,5 +29,5 @@ destructive_or_git = "confirm" # auto | confirm
 preferred_reviewers = []
 preferred_council = []
 preferred_workers = []
-max_parallel_workers = 2
+max_parallel_workers = 16     # operator-owned local hard safety valve (>= 1); dynamic admission runs below this cap
 worktree_root = "~/.cache/devcraft/worktrees"
