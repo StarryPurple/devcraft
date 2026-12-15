@@ -1,0 +1,543 @@
+#!/usr/bin/env python3
+"""Zero-dependency helper for bounded worktree leaf dispatch (`relay-dispatch`).
+
+Provision detached git worktrees, execute explicit trusted write-mode adapters
+(`dsh` with optional isolated DSH_HOME, or `codex` with workspace-write) without
+changing worker.toml schema_version = 1, and perform NUL-safe post-run allowlist,
+symlink, and HEAD-immutability audits. Never auto-integrates or runs git commit/push.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+try:
+    import tomllib  # type: ignore[import-not-found]
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
+    import tomli as tomllib  # type: ignore[import-not-found]
+
+GLOB_CHARS = frozenset("*?[")
+SAFE_WORKTREE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,96}$")
+
+
+def default_worker_toml() -> Path:
+    cfg_root = os.environ.get("DEVCRAFT_CONFIG")
+    if cfg_root:
+        return Path(cfg_root).expanduser() / "worker.toml"
+    return Path.home() / ".config" / "devcraft" / "worker.toml"
+
+
+def load_worker_config(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise ValueError(f"worker.toml not found at {path}")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != 1:
+        raise ValueError("worker.toml schema_version must be integer 1")
+    if data.get("status") != "configured":
+        raise ValueError(
+            f"worker.toml status must be 'configured', got {data.get('status')!r}"
+        )
+    return data
+
+
+def normalize_allowlist(raw_paths: list[str]) -> tuple[str, ...]:
+    """Validate and normalize relative file allowlist paths; fail closed on escapes/globs."""
+    if not raw_paths:
+        raise ValueError("allowlist must contain at least one relative file path")
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_paths:
+        item = raw.strip()
+        if not item:
+            raise ValueError("allowlist contains an empty path")
+        if any(ch in item for ch in GLOB_CHARS):
+            raise ValueError(f"allowlist forbids glob patterns: {item!r}")
+        if item.startswith("/") or item.startswith("\\") or "\x00" in item:
+            raise ValueError(f"allowlist requires clean relative paths: {item!r}")
+        posix = item.replace("\\", "/")
+        parts = [p for p in posix.split("/") if p not in ("", ".")]
+        if not parts or any(p == ".." for p in parts) or parts[0] == ".git":
+            raise ValueError(
+                f"allowlist forbids parent traversal or .git paths: {item!r}"
+            )
+        clean = "/".join(parts)
+        if clean not in seen:
+            seen.add(clean)
+            normalized.append(clean)
+    return tuple(normalized)
+
+
+def check_autonomy(
+    cfg: dict[str, Any],
+    *,
+    needs_edit: bool,
+    needs_git: bool,
+    allow_edit_flag: bool,
+    confirm_git_flag: bool,
+) -> None:
+    """Enforce worker.toml [human.autonomy] gates; fail closed when confirmation is missing."""
+    autonomy = cfg.get("human", {}).get("autonomy", {})
+    code_edits = autonomy.get("code_edits", "confirm")
+    destructive_or_git = autonomy.get("destructive_or_git", "confirm")
+    if needs_edit and code_edits != "auto" and not allow_edit_flag:
+        raise PermissionError(
+            "worker.toml sets human.autonomy.code_edits='confirm'; pass --allow-edit after human approval"
+        )
+    if needs_git and destructive_or_git != "auto" and not confirm_git_flag:
+        raise PermissionError(
+            "worker.toml sets human.autonomy.destructive_or_git='confirm'; "
+            "pass --confirm-git after human approval for worktree provisioning/removal"
+        )
+
+
+def resolve_runner(
+    cfg: dict[str, Any], runner_id: str | None
+) -> tuple[str, dict[str, Any]]:
+    runners = cfg.get("runners", {})
+    roles = cfg.get("roles", {})
+    preferred = roles.get("preferred_workers", [])
+    chosen = runner_id or (preferred[0] if preferred else None)
+    if not chosen:
+        raise ValueError("no runner specified and roles.preferred_workers is empty")
+    if chosen not in runners:
+        raise ValueError(f"runner {chosen!r} not found in worker.toml [runners]")
+    return chosen, runners[chosen]
+
+
+def build_trusted_write_adapter(
+    runner_id: str,
+    runner_cfg: dict[str, Any],
+    *,
+    prompt: str,
+    out_file: Path | None = None,
+) -> tuple[str, list[str], dict[str, str]]:
+    """Derive write-mode command strictly via explicit trusted adapters (fail closed on unknown)."""
+    cmd = str(runner_cfg.get("command", "")).strip()
+    ro_args = [str(a) for a in runner_cfg.get("read_only_args", [])]
+
+    # Adapter 1: DeepSeek Harness (`dsh`)
+    if cmd == "dsh" or (cmd == "env" and "dsh" in ro_args):
+        profile = "headless"
+        if "--profile" in ro_args:
+            idx = ro_args.index("--profile")
+            if idx + 1 < len(ro_args):
+                profile = ro_args[idx + 1]
+        return (
+            "dsh",
+            ["dsh", "--profile", profile, prompt],
+            {"DSH_PERMISSION_MODE": "workspace-write"},
+        )
+
+    # Adapter 2: OpenAI Codex CLI (`codex`)
+    if cmd == "codex":
+        write_cmd = ["codex", "exec", "--ephemeral", "--json", "-s", "workspace-write"]
+        # Carry over only allowlisted model/config flags (-m <model>, -c <key=val>)
+        i = 0
+        while i < len(ro_args):
+            tok = ro_args[i]
+            if tok in ("-m", "-c") and i + 1 < len(ro_args):
+                write_cmd.extend([tok, ro_args[i + 1]])
+                i += 2
+                continue
+            i += 1
+        if out_file is not None:
+            write_cmd.extend(["-o", str(out_file)])
+        write_cmd.append(prompt)
+        return ("codex", write_cmd, {})
+
+    raise ValueError(
+        f"unsupported runner {runner_id!r} (command={cmd!r}); "
+        "only explicit trusted adapters ('dsh', 'codex') are permitted for write dispatch"
+    )
+
+
+def provision_isolated_dsh_home(
+    target_dir: Path, source_dsh_home: Path | None = None
+) -> Path:
+    """Create an isolated per-worker DSH_HOME avoiding shared cordis.yml and session collisions."""
+    src = source_dsh_home or (Path.home() / ".dsh")
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+    (target_dir / "profiles" / "headless").mkdir(parents=True, exist_ok=True)
+    for sub in ("sessions", "storages", "attachments"):
+        (target_dir / sub).mkdir(parents=True, exist_ok=True)
+    for item in (".credentials.yaml", ".anonymous-user-id", "llm-deepseek"):
+        src_item = src / item
+        if src_item.exists():
+            (target_dir / item).symlink_to(src_item)
+    node_mods = src / "profiles" / "node_modules"
+    if node_mods.exists():
+        (target_dir / "profiles" / "node_modules").symlink_to(node_mods)
+    src_headless = src / "profiles" / "headless"
+    if src_headless.is_dir():
+        for entry in src_headless.iterdir():
+            if entry.is_file():
+                shutil.copy2(entry, target_dir / "profiles" / "headless" / entry.name)
+    return target_dir
+
+
+def _git(
+    cwd: Path, *args: str, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        check=check,
+    )
+
+
+def _parse_porcelain_z(raw: bytes) -> tuple[list[str], list[str]]:
+    """Parse NUL-delimited `git status --porcelain=v1 -z` into (tracked, untracked)."""
+    tracked: list[str] = []
+    untracked: list[str] = []
+    tokens = raw.split(b"\x00")
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if not entry:
+            continue
+        if len(entry) < 4:
+            continue
+        xy = entry[:2].decode("utf-8", errors="replace")
+        path = entry[3:].decode("utf-8", errors="surrogateescape")
+        if xy == "??":
+            untracked.append(path)
+        else:
+            tracked.append(path)
+            if xy[0] in ("R", "C") or xy[1] in ("R", "C"):
+                if i < len(tokens) and tokens[i]:
+                    orig = tokens[i].decode("utf-8", errors="surrogateescape")
+                    tracked.append(orig)
+                    i += 1
+    return tracked, untracked
+
+
+def audit_worktree(
+    worktree: Path,
+    base_sha: str,
+    allowlist: tuple[str, ...],
+    *,
+    patch_out: Path | None = None,
+) -> dict[str, Any]:
+    """Run NUL-safe post-run audit verifying HEAD, allowlist, and file types."""
+    allowed_set = set(allowlist)
+    violations: list[str] = []
+
+    head_sha = _git(worktree, "rev-parse", "HEAD").stdout.decode("utf-8").strip()
+    resolved_base = (
+        _git(worktree, "rev-parse", f"{base_sha}^{{commit}}")
+        .stdout.decode("utf-8")
+        .strip()
+    )
+    if head_sha != resolved_base:
+        violations.append(f"head_drift: expected {resolved_base}, got {head_sha}")
+
+    status_raw = _git(
+        worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all"
+    ).stdout
+    tracked_status, untracked = _parse_porcelain_z(status_raw)
+
+    diff_raw = _git(worktree, "diff", "--name-only", "-z", resolved_base).stdout
+    diff_paths = [
+        p.decode("utf-8", errors="surrogateescape")
+        for p in diff_raw.split(b"\x00")
+        if p
+    ]
+
+    all_touched = sorted(set(tracked_status) | set(untracked) | set(diff_paths))
+    outside = [p for p in all_touched if p not in allowed_set]
+    if outside:
+        violations.append(f"out_of_allowlist: {outside}")
+
+    # Inspect filesystem type of every touched/untracked path (reject symlinks & special files)
+    wt_real = worktree.resolve()
+    for rel in all_touched:
+        full = worktree / rel
+        if not full.exists() and not full.is_symlink():
+            continue  # deleted tracked file inside allowlist
+        st = os.lstat(full)
+        if stat.S_ISLNK(st.st_mode):
+            violations.append(f"forbidden_symlink: {rel}")
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            violations.append(f"forbidden_special_file: {rel}")
+            continue
+        if wt_real not in full.resolve().parents:
+            violations.append(f"path_escape: {rel}")
+
+    patch_written = ""
+    if patch_out is not None and not violations:
+        patch_bytes = _git(worktree, "diff", resolved_base, "--", *allowlist).stdout
+        patch_out.parent.mkdir(parents=True, exist_ok=True)
+        patch_out.write_bytes(patch_bytes)
+        patch_written = str(patch_out)
+
+    return {
+        "clean": len(violations) == 0,
+        "worktree": str(worktree),
+        "base_sha": resolved_base,
+        "head_sha": head_sha,
+        "allowlist": list(allowlist),
+        "touched_files": all_touched,
+        "untracked_files": sorted(untracked),
+        "violations": violations,
+        "patch_out": patch_written,
+    }
+
+
+def cmd_prepare(args: argparse.Namespace) -> int:
+    cfg = load_worker_config(Path(args.config))
+    check_autonomy(
+        cfg,
+        needs_edit=False,
+        needs_git=True,
+        allow_edit_flag=False,
+        confirm_git_flag=args.confirm_git,
+    )
+    allowlist = normalize_allowlist(args.allow)
+    repo = Path(args.repo).resolve()
+    base_sha = (
+        _git(repo, "rev-parse", f"{args.base_ref}^{{commit}}")
+        .stdout.decode("utf-8")
+        .strip()
+    )
+    if not SAFE_WORKTREE_NAME_RE.fullmatch(args.name):
+        raise ValueError(f"invalid worktree name: {args.name!r}")
+    wt_root = Path(
+        cfg.get("roles", {}).get("worktree_root", "~/.cache/devcraft/worktrees")
+    ).expanduser()
+    wt_path = wt_root / args.name
+    if wt_path.exists():
+        raise FileExistsError(f"worktree path already exists: {wt_path}")
+    wt_path.parent.mkdir(parents=True, exist_ok=True)
+    _git(repo, "worktree", "add", "--detach", str(wt_path), base_sha)
+    print(
+        json.dumps(
+            {
+                "status": "PREPARED",
+                "worktree": str(wt_path),
+                "base_sha": base_sha,
+                "allowlist": list(allowlist),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    cfg = load_worker_config(Path(args.config))
+    check_autonomy(
+        cfg,
+        needs_edit=True,
+        needs_git=bool(args.create_worktree),
+        allow_edit_flag=args.allow_edit,
+        confirm_git_flag=args.confirm_git,
+    )
+    allowlist = normalize_allowlist(args.allow)
+    runner_id, runner_cfg = resolve_runner(cfg, args.runner)
+    prompt = Path(args.prompt_file).read_text(encoding="utf-8")
+
+    wt_path: Path
+    if args.create_worktree:
+        repo = Path(args.repo).resolve()
+        base_sha = (
+            _git(repo, "rev-parse", f"{args.base_ref}^{{commit}}")
+            .stdout.decode("utf-8")
+            .strip()
+        )
+        if not SAFE_WORKTREE_NAME_RE.fullmatch(args.create_worktree):
+            raise ValueError(f"invalid worktree name: {args.create_worktree!r}")
+        wt_root = Path(
+            cfg.get("roles", {}).get("worktree_root", "~/.cache/devcraft/worktrees")
+        ).expanduser()
+        wt_path = wt_root / args.create_worktree
+        wt_path.parent.mkdir(parents=True, exist_ok=True)
+        _git(repo, "worktree", "add", "--detach", str(wt_path), base_sha)
+    else:
+        wt_path = Path(args.worktree).resolve()
+        base_sha = (
+            _git(wt_path, "rev-parse", f"{args.base_ref}^{{commit}}")
+            .stdout.decode("utf-8")
+            .strip()
+        )
+
+    out_file = Path(args.out_file) if args.out_file else None
+    adapter_kind, exec_cmd, extra_env = build_trusted_write_adapter(
+        runner_id, runner_cfg, prompt=prompt, out_file=out_file
+    )
+
+    env = os.environ.copy()
+    env.update(extra_env)
+    temp_dsh_home: Path | None = None
+    if adapter_kind == "dsh" and args.isolate_dsh_home:
+        temp_dsh_home = Path(tempfile.mkdtemp(prefix="devcraft-dsh-home-"))
+        provision_isolated_dsh_home(temp_dsh_home)
+        env["DSH_HOME"] = str(temp_dsh_home)
+
+    try:
+        proc = subprocess.run(
+            exec_cmd,
+            cwd=wt_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=args.timeout,
+            check=False,
+        )
+        rc = proc.returncode
+        stdout_tail = (proc.stdout or "")[-800:]
+        stderr_tail = (proc.stderr or "")[-400:]
+    finally:
+        if temp_dsh_home is not None and not args.keep_dsh_home:
+            shutil.rmtree(temp_dsh_home, ignore_errors=True)
+
+    patch_out = Path(args.patch_out) if args.patch_out else None
+    audit = audit_worktree(wt_path, base_sha, allowlist, patch_out=patch_out)
+    result = {
+        "runner_id": runner_id,
+        "adapter": adapter_kind,
+        "returncode": rc,
+        "audit": audit,
+        "stdout_tail": stdout_tail,
+        "stderr_tail": stderr_tail,
+    }
+    print(json.dumps(result, indent=2))
+    return 0 if (rc == 0 and audit["clean"]) else 1
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    allowlist = normalize_allowlist(args.allow)
+    wt = Path(args.worktree).resolve()
+    patch_out = Path(args.patch_out) if args.patch_out else None
+    audit = audit_worktree(wt, args.base_sha, allowlist, patch_out=patch_out)
+    print(json.dumps(audit, indent=2))
+    return 0 if audit["clean"] else 1
+
+
+def cmd_cleanup(args: argparse.Namespace) -> int:
+    cfg = load_worker_config(Path(args.config))
+    check_autonomy(
+        cfg,
+        needs_edit=False,
+        needs_git=True,
+        allow_edit_flag=False,
+        confirm_git_flag=args.confirm_git,
+    )
+    repo = Path(args.repo).resolve()
+    wt = Path(args.worktree).resolve()
+    if not args.force:
+        st = _git(wt, "status", "--porcelain=v1", "-z", check=False).stdout
+        if st:
+            raise RuntimeError(
+                f"refusing to remove dirty worktree {wt} without --force; preserve failed worktrees or audit first"
+            )
+    rm_args = ["worktree", "remove"]
+    if args.force:
+        rm_args.append("--force")
+    rm_args.append(str(wt))
+    _git(repo, *rm_args)
+    _git(repo, "worktree", "prune")
+    print(json.dumps({"status": "REMOVED", "worktree": str(wt)}))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        description="Bounded worktree leaf dispatch helper for devcraft."
+    )
+    p.add_argument(
+        "--config", default=str(default_worker_toml()), help="Path to worker.toml"
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sp_prep = sub.add_parser(
+        "prepare", help="Create a detached git worktree at pinned BASE_SHA."
+    )
+    sp_prep.add_argument("--repo", required=True)
+    sp_prep.add_argument("--base-ref", default="HEAD")
+    sp_prep.add_argument("--name", required=True)
+    sp_prep.add_argument("--allow", action="append", required=True)
+    sp_prep.add_argument("--confirm-git", action="store_true")
+    sp_prep.set_defaults(func=cmd_prepare)
+
+    sp_run = sub.add_parser(
+        "run", help="Run a trusted write-mode adapter and audit worktree diff."
+    )
+    sp_run.add_argument("--worktree", help="Existing detached worktree path")
+    sp_run.add_argument(
+        "--create-worktree", help="Optional new worktree name under worktree_root"
+    )
+    sp_run.add_argument(
+        "--repo", default=".", help="Source repo when --create-worktree is set"
+    )
+    sp_run.add_argument("--base-ref", default="HEAD")
+    sp_run.add_argument(
+        "--runner",
+        default=None,
+        help="Runner ID from worker.toml (default: preferred_workers[0])",
+    )
+    sp_run.add_argument("--prompt-file", required=True)
+    sp_run.add_argument("--allow", action="append", required=True)
+    sp_run.add_argument("--out-file", default=None)
+    sp_run.add_argument("--patch-out", default=None)
+    sp_run.add_argument("--timeout", type=int, default=420)
+    sp_run.add_argument("--isolate-dsh-home", action="store_true", default=True)
+    sp_run.add_argument(
+        "--no-isolate-dsh-home", dest="isolate_dsh_home", action="store_false"
+    )
+    sp_run.add_argument("--keep-dsh-home", action="store_true")
+    sp_run.add_argument("--allow-edit", action="store_true")
+    sp_run.add_argument("--confirm-git", action="store_true")
+    sp_run.set_defaults(func=cmd_run)
+
+    sp_aud = sub.add_parser(
+        "audit", help="Run standalone NUL-safe allowlist & symlink audit."
+    )
+    sp_aud.add_argument("--worktree", required=True)
+    sp_aud.add_argument("--base-sha", required=True)
+    sp_aud.add_argument("--allow", action="append", required=True)
+    sp_aud.add_argument("--patch-out", default=None)
+    sp_aud.set_defaults(func=cmd_audit)
+
+    sp_cln = sub.add_parser(
+        "cleanup", help="Remove an audited worktree and prune git worktree metadata."
+    )
+    sp_cln.add_argument("--repo", required=True)
+    sp_cln.add_argument("--worktree", required=True)
+    sp_cln.add_argument("--force", action="store_true")
+    sp_cln.add_argument("--confirm-git", action="store_true")
+    sp_cln.set_defaults(func=cmd_cleanup)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except (
+        ValueError,
+        PermissionError,
+        FileExistsError,
+        RuntimeError,
+        subprocess.CalledProcessError,
+    ) as exc:
+        print(f"dispatch_worker: error: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -7,13 +7,13 @@ Provider-agnostic role and topology rules grounded in empirical multi-agent fail
 - **Primary Architect**: holds full session context and repository constraints; owns cross-file design, single-threaded core edits, synthesis, and any user-authorized Git operations.
 - **Adversarial Reviewer (`relay-review`, Read-Only)**: a **different `model_family`** running cold in a read-only sandbox with zero exposure to the builder's reasoning chain.
 - **Blind Council Member (`relay-council`, Read-Only)**: one of 2–3 cold, independent read-only evaluators diagnosing an open design or bug question in parallel with zero peer cross-talk.
-- **Bounded Leaf Worker (`relay-dispatch`, Optional)**: executes an interface-locked, file-disjoint leaf implementation task inside an isolated `git worktree` under a strict writable file allowlist; never runs `git commit` or `git push`.
+- **Bounded Leaf Worker (`relay-dispatch`)**: executes an interface-locked, file-disjoint leaf implementation or test-writing task (`>~50` lines per leaf or multi-leaf batches) inside an isolated `git worktree` under a strict writable file allowlist and `[human.autonomy]` authorization gates; never authors hidden acceptance oracles or runs `git commit`/`git push`.
 
 ## Hard Rules
 
-1. **Read-only multi-agent by default; single-threaded core writes**:
-   - Prefer single-threaded writes by the Primary Architect paired with read-only `relay-review` or `relay-council`.
-   - Never dispatch parallel mutating workers on coupled modules where independent implicit design choices (`Actions as Decisions`) can conflict at merge time; skip delegation for small (`<~50`-line) edits.
+1. **Single-threaded core & contract freeze; bounded leaf offload via `relay-dispatch`**:
+   - Keep coupled core edits, unfrozen shared contracts/export tables, hidden acceptance oracles, and small (`<~50`-line) independent edits single-threaded on the Primary Architect paired with read-only `relay-review` or `relay-council`.
+   - Once executable contracts are frozen centrally and write domains are provably disjoint (zero implicit decision coupling), prefer offloading leaf implementation batches to `roles.preferred_workers` via `relay-dispatch` (honoring `worker.toml` `[human.autonomy]` confirmation gates and target `AGENTS.md`); never dispatch parallel mutating workers on coupled modules where `Actions as Decisions` can collide at merge time.
 2. **Single-round blind critique over free-form multi-round debate & anti-self-review**:
    - Never run unconstrained multi-round agent chat loops, which collapse into sycophantic false consensus or amplify early hallucinations.
    - Run 1 cold blind pass per reviewer/advisor (including optional privacy-cleared heterogeneous VLM visual critiques), then judge claims strictly against repository code and test execution.
@@ -29,6 +29,6 @@ Provider-agnostic role and topology rules grounded in empirical multi-agent fail
    - **Zero deterministic maintenance or execution chatter**: keep required wire-contract fields, `Policy Ref`, isolation/capability disclosures, and substantive `COMMANDS_RUN` intact, while omitting passing format, lint, doc-budget, link/probe narration, execution play-by-play, and mechanical style nits enforced by deterministic formatters or gates—report maintenance gates only when broken, bypassed, or explicitly audited.
 5. **Worktree isolation, decomposability scaling & retry circuit breaker**:
    - Isolate mutating workers in external `git worktree` directories created from a pinned commit SHA. Do not enforce a static global worker cap: size horizontal concurrency strictly by structural decomposability (zero implicit decision coupling), scale-matched fan-in/synthesis capacity (programmatic orchestration + structured schemas/tree reduction for large fan-outs), host/API backpressure, and any user-configured local `roles.max_parallel_workers` budget ([orchestration-invariants.md](orchestration-invariants.md)).
-   - Keep vertical review/fix retries capped at **2** iterations per unit. Treat linked worktrees as directory isolation paired with mandatory post-run allowlist diff audit, not kernel-enforced per-file locks.
+   - Keep vertical review/fix execution capped at **2 total attempts** per unit (stop after 2 failures rather than retrying indefinitely). Treat linked worktrees as directory isolation paired with mandatory NUL-safe post-run allowlist, symlink, and `HEAD` audit, not kernel-enforced per-file locks.
 6. **Mandatory Second-Pass Anti-Sycophancy Audit**:
    - Treat every reviewer, council, or worker output as untrusted evidence. Upstream reduction or deduplication may strip repetition, never substantiated minority findings or unverified overflow disclosures. Verify cited `path:line` claims against the pinned review snapshot (flagging any working-tree drift since dispatch) and classify each point into **Adopt** (verified defect/insight), **Reframe** (real issue with over-engineered fix), or **Reject** (false premise, boilerplate, or out-of-scope churn).

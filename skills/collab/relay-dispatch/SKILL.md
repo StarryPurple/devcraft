@@ -1,7 +1,6 @@
 ---
 name: relay-dispatch
-description: "Explicitly delegate an interface-locked, file-disjoint leaf implementation or test-writing task to a bounded worker inside an isolated git worktree with a strict writable allowlist, verification command, and 2-iteration circuit breaker. Invoke manually only for decoupled leaf tasks."
-disable-model-invocation: true
+description: "Delegate interface-locked, file-disjoint leaf implementation or test-writing tasks (>~50 lines or multi-leaf parallel batches) to bounded external workers in isolated git worktrees with strict allowlist auditing, authorization gates, and a 2-attempt circuit breaker."
 ---
 
 # Bounded Worktree Leaf Dispatch (`relay-dispatch`)
@@ -10,21 +9,21 @@ Delegate well-scoped, decoupled leaf implementation tasks safely without trigger
 
 ## Eligibility Gate (Stop Before Dispatching)
 
-1. **Skip delegation and implement single-threaded** if the change is `<~50` lines, alters unfrozen cross-module interfaces, or couples with concurrent edits in another worktree. When cross-module boundaries exist across parallel leaves, freeze shared export tables, callable stubs, and pre-registered baseline-test migrations centrally before fan-out, and keep shared exports, configs, and hidden evaluation oracles outside worker `Write Boundary`.
-2. Respect the operator-owned `roles.max_parallel_workers` local hard safety valve (`>= 1`; no static global ceiling) alongside atomic dynamic admission (`min(max_parallel_workers, ready_leaves, resource_slots, quota_slots, verification_slots, review_slots, affordable_slots)`), structural decomposability, and fan-in/verification capacity—for large decoupled fan-outs (`N >> 10`), move dispatch, generation fencing, and reduction into deterministic workflow code rather than manual coordinator turns.
-3. Confirm target `AGENTS.md` permits automated code edits on the scoped paths. Note that a linked `git worktree` isolates the checkout directory but does not kernel-enforce per-file allowlists—strict allowlist enforcement happens in step 3 below before integration.
+1. **Skip delegation and implement single-threaded** if the change is `<~50` lines per independent leaf, alters unfrozen cross-module interfaces, or couples with concurrent edits in another worktree. When cross-module boundaries exist across parallel leaves, freeze shared export tables, callable stubs, and pre-registered baseline-test migrations centrally before fan-out, and keep shared exports, configs, and hidden evaluation oracles outside worker `Write Boundary`.
+2. **Discovery is independent of authorization**: before provisioning a worktree or launching a write-mode worker, verify `worker.toml` has `status = "configured"` and non-empty `roles.preferred_workers`, confirm target `AGENTS.md` permits automated edits on the scoped paths, and honor `[human.autonomy]` (`code_edits = "confirm"` requires explicit human turn confirmation before write dispatch; `destructive_or_git = "confirm"` requires explicit confirmation before creating or removing worktrees).
+3. Respect the operator-owned `roles.max_parallel_workers` local hard safety valve (`>= 1`; no static global ceiling) alongside atomic dynamic admission (`min(max_parallel_workers, ready_leaves, resource_slots, quota_slots, verification_slots, review_slots, affordable_slots)`), structural decomposability, and fan-in/verification capacity—for large decoupled fan-outs (`N >> 10`), move dispatch, generation fencing, and reduction into deterministic workflow code rather than manual coordinator turns.
+4. Note that a linked `git worktree` isolates the checkout directory but does not kernel-enforce per-file allowlists—strict NUL-safe allowlist, symlink, and `HEAD`-immutability enforcement happens in step 3 below before integration.
 
 ## Workflow
 
 1. **Provision clean isolated `git worktree`**:
    - Anchor `BASE_SHA="$(git rev-parse HEAD)"` (linked worktrees do **not** inherit uncommitted working-tree edits; commit or export an explicit patch first if needed).
-   - Create an external worktree under `worktree_root` (`git worktree add --detach <wt_path> "$BASE_SHA"`). When launching concurrent CLI workers whose launcher writes mutable profile/session files under a shared home directory, apply the optional host-adapter isolation recipe in [references/worktree-checklist.md](references/worktree-checklist.md).
+   - Prefer the skill-local helper `python3 ./scripts/dispatch_worker.py` (resolved under `$DEVCRAFT_HOME/skills/collab/relay-dispatch/scripts/dispatch_worker.py` when installed) or explicit `git worktree add --detach <wt_path> "$BASE_SHA"` under `worktree_root`. When launching concurrent CLI workers whose launcher writes mutable profile/session files under a shared home directory, apply the isolated `DSH_HOME` adapter in `dispatch_worker.py` / [references/worktree-checklist.md](references/worktree-checklist.md).
 
 2. **Dispatch `[DEVCRAFT-RELAY-ENVELOPE]` (`Role: BOUNDED_WORKER`)**:
-   - Follow [references/worktree-checklist.md](references/worktree-checklist.md), specifying the exact writable relative file allowlist, locked signatures/contracts, upstream/downstream caller scan requirement, root-cause purity rule, and exact test/lint verification command.
-   - Cap retries at **2 iterations**; if verification fails twice or returns `STATUS: BLOCKED`, halt delegation and finish directly on the Primary Architect or escalate to the human.
+   - Follow [references/worktree-checklist.md](references/worktree-checklist.md), specifying the exact writable relative file allowlist, locked signatures/contracts, upstream/downstream caller scan requirement, root-cause purity rule, and exact trusted test/lint verification command.
+   - Cap execution at **2 total attempts** per unit; if verification fails twice or returns `STATUS: BLOCKED`, halt delegation and finish directly on the Primary Architect or escalate to the human.
 
 3. **Audit before integration**:
-   - Inspect `git -C <wt_path> status --porcelain` and compare **all tracked changes (staged and unstaged)** against `"$BASE_SHA"` via `git -C <wt_path> diff "$BASE_SHA"`.
-   - For every untracked path (`??`), verify its file type (reject symlinks or special files) and read its full contents; reject any modified or added path outside `Write Boundary` or any defensive bloat.
-   - Verify the primary worktree base has not drifted incompatibly, then integrate **the exact audited tracked diff plus audited untracked files** and run final repository gates before cleanup (`git worktree remove <wt_path>`; preserve failed worktrees containing diagnostic changes until inspected).
+   - Run `dispatch_worker.py audit --worktree <wt_path> --base-sha "$BASE_SHA" --allow <path> ...` (or inspect NUL-delimited `git -C <wt_path> status --porcelain=v1 -z --untracked-files=all` and `git -C <wt_path> diff "$BASE_SHA"`). Verify `HEAD == "$BASE_SHA"`, every modified/staged/untracked path is inside `Write Boundary`, and reject symlinks, special files, or defensive bloat.
+   - Verify the primary worktree base has not drifted incompatibly, then integrate **the exact audited tracked diff plus audited untracked files** on the Primary Architect and run final repository gates (plus cold heterogeneous verification for high-risk diffs) before authorized cleanup (`dispatch_worker.py cleanup --confirm-git` / `git worktree remove <wt_path>` + `git worktree prune`; preserve failed/dirty worktrees containing diagnostic changes until inspected).

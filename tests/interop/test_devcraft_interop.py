@@ -32,7 +32,6 @@ EXPLICIT_ONLY_SKILLS = {
     "dialog-spar",
     "dialog-explain",
     "dialog-brief",
-    "relay-dispatch",
 }
 
 
@@ -132,6 +131,13 @@ class TestDevcraftInterop(unittest.TestCase):
                         text,
                         r"(?m)^disable-model-invocation:\s*true\s*$",
                     )
+                    openai_yaml = skill_dir / "agents" / "openai.yaml"
+                    if openai_yaml.is_file():
+                        self.assertRegex(
+                            openai_yaml.read_text(encoding="utf-8"),
+                            r"(?m)^\s*allow_implicit_invocation:\s*true\s*$",
+                            msg=f"{skill_name} must allow implicit invocation in agents/openai.yaml",
+                        )
 
                 for md_file in skill_dir.rglob("*.md"):
                     content = md_file.read_text(encoding="utf-8")
@@ -1290,6 +1296,286 @@ class TestDevcraftInterop(unittest.TestCase):
                     msg=f"max_parallel_workers={bad_val} should fail",
                 )
             self.assertIn("positive integer (>= 1)", res_zero.stderr)
+
+    def test_relay_dispatch_helper_autonomy_adapters_and_audit(self) -> None:
+        dispatch_script = (
+            REPO_ROOT
+            / "skills"
+            / "collab"
+            / "relay-dispatch"
+            / "scripts"
+            / "dispatch_worker.py"
+        )
+        self.assertTrue(dispatch_script.is_file())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "main")
+            (repo / "src").mkdir()
+            (repo / "src" / "leaf.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "src" / "other.py").write_text("y = 2\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "init")
+            base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+            wt_root = tmp_path / "worktrees"
+            cfg_confirm = tmp_path / "worker_confirm.toml"
+            cfg_confirm.write_text(
+                "schema_version = 1\n"
+                'status = "configured"\n\n'
+                "[human]\n"
+                'language = "en"\n\n'
+                "[human.autonomy]\n"
+                'read_and_test = "auto"\n'
+                'code_edits = "confirm"\n'
+                'destructive_or_git = "confirm"\n\n'
+                "[runners.dsh_flash]\n"
+                'command = "env"\n'
+                'model_family = "deepseek"\n'
+                'read_only_args = ["DSH_PERMISSION_MODE=read-only", "dsh", "--profile", "headless"]\n\n'
+                "[runners.codex_cli]\n"
+                'command = "codex"\n'
+                'model_family = "openai"\n'
+                'read_only_args = ["exec", "--ephemeral", "-s", "read-only", "-m", "gpt-6.3-astra"]\n\n'
+                "[runners.unknown_tool]\n"
+                'command = "mystery"\n'
+                'model_family = "other_x"\n'
+                'read_only_args = ["--ro"]\n\n'
+                "[roles]\n"
+                'preferred_workers = ["dsh_flash", "codex_cli"]\n'
+                "max_parallel_workers = 16\n"
+                f'worktree_root = "{wt_root}"\n',
+                encoding="utf-8",
+            )
+            prompt_file = tmp_path / "prompt.txt"
+            prompt_file.write_text("edit leaf.py\n", encoding="utf-8")
+
+            # 1. Refuses worktree creation when destructive_or_git='confirm' without --confirm-git
+            res_no_git = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_confirm),
+                    "prepare",
+                    "--repo",
+                    str(repo),
+                    "--name",
+                    "wt1",
+                    "--allow",
+                    "src/leaf.py",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_no_git.returncode, 0)
+            self.assertIn("destructive_or_git", res_no_git.stderr)
+
+            # 2. Rejects malicious allowlist paths (traversal, abs, .git, glob)
+            for bad_allow in ("../escape.py", "/etc/passwd", ".git/config", "src/*.py"):
+                res_bad_path = subprocess.run(
+                    [
+                        sys.executable,
+                        str(dispatch_script),
+                        "--config",
+                        str(cfg_confirm),
+                        "prepare",
+                        "--repo",
+                        str(repo),
+                        "--name",
+                        "wt_bad",
+                        "--allow",
+                        bad_allow,
+                        "--confirm-git",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(
+                    res_bad_path.returncode,
+                    0,
+                    msg=f"bad allow path accepted: {bad_allow}",
+                )
+
+            # 3. Provision clean detached worktree with --confirm-git
+            res_prep = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_confirm),
+                    "prepare",
+                    "--repo",
+                    str(repo),
+                    "--name",
+                    "wt1",
+                    "--allow",
+                    "src/leaf.py",
+                    "--confirm-git",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            wt_path = Path(json.loads(res_prep.stdout)["worktree"])
+            self.assertTrue(wt_path.is_dir())
+
+            # 4. Refuses write run when code_edits='confirm' without --allow-edit
+            res_no_edit = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_confirm),
+                    "run",
+                    "--worktree",
+                    str(wt_path),
+                    "--prompt-file",
+                    str(prompt_file),
+                    "--allow",
+                    "src/leaf.py",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_no_edit.returncode, 0)
+            self.assertIn("code_edits", res_no_edit.stderr)
+
+            # 5. Unknown runner fails closed even with --allow-edit
+            res_unknown = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_confirm),
+                    "run",
+                    "--worktree",
+                    str(wt_path),
+                    "--runner",
+                    "unknown_tool",
+                    "--prompt-file",
+                    str(prompt_file),
+                    "--allow",
+                    "src/leaf.py",
+                    "--allow-edit",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_unknown.returncode, 0)
+            self.assertIn("unsupported runner", res_unknown.stderr)
+
+            # 6. Audit passes on clean allowlist edit & exports patch
+            (wt_path / "src" / "leaf.py").write_text("x = 42\n", encoding="utf-8")
+            patch_out = tmp_path / "leaf.patch"
+            res_ok = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "audit",
+                    "--worktree",
+                    str(wt_path),
+                    "--base-sha",
+                    base_sha,
+                    "--allow",
+                    "src/leaf.py",
+                    "--patch-out",
+                    str(patch_out),
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            aud_ok = json.loads(res_ok.stdout)
+            self.assertTrue(aud_ok["clean"])
+            self.assertTrue(patch_out.is_file())
+            self.assertIn("x = 42", patch_out.read_text(encoding="utf-8"))
+
+            # 7. Audit rejects out-of-allowlist edits and symlinks
+            (wt_path / "src" / "other.py").write_text("y = 99\n", encoding="utf-8")
+            (wt_path / "src" / "sneaky_link").symlink_to(tmp_path / "prompt.txt")
+            res_dirty = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "audit",
+                    "--worktree",
+                    str(wt_path),
+                    "--base-sha",
+                    base_sha,
+                    "--allow",
+                    "src/leaf.py",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_dirty.returncode, 1)
+            aud_dirty = json.loads(res_dirty.stdout)
+            self.assertFalse(aud_dirty["clean"])
+            self.assertTrue(
+                any("out_of_allowlist" in v for v in aud_dirty["violations"])
+            )
+            self.assertTrue(
+                any("forbidden_symlink" in v for v in aud_dirty["violations"])
+            )
+
+            # 8. Audit rejects unauthorized HEAD drift (git commit inside worker)
+            (wt_path / "src" / "sneaky_link").unlink()
+            _git(wt_path, "checkout", "--", "src/other.py")
+            _git(wt_path, "add", "src/leaf.py")
+            _git(wt_path, "commit", "-m", "unauthorized")
+            res_drift = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "audit",
+                    "--worktree",
+                    str(wt_path),
+                    "--base-sha",
+                    base_sha,
+                    "--allow",
+                    "src/leaf.py",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_drift.returncode, 1)
+            self.assertTrue(
+                any(
+                    "head_drift" in v
+                    for v in json.loads(res_drift.stdout)["violations"]
+                )
+            )
+
+            # 9. Cleanup with --force --confirm-git removes worktree cleanly
+            res_cln = subprocess.run(
+                [
+                    sys.executable,
+                    str(dispatch_script),
+                    "--config",
+                    str(cfg_confirm),
+                    "cleanup",
+                    "--repo",
+                    str(repo),
+                    "--worktree",
+                    str(wt_path),
+                    "--force",
+                    "--confirm-git",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(json.loads(res_cln.stdout)["status"], "REMOVED")
+            self.assertFalse(wt_path.exists())
 
 
 if __name__ == "__main__":

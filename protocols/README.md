@@ -36,4 +36,4 @@ Provider-agnostic communication and multi-agent collaboration contracts built on
 | External narrative report / stakeholder brief / Slides / 展示文档与幻灯片 | `presentation-standard` | [communication/expression-invariants.md](communication/expression-invariants.md) |
 | Cold cross-model diff or doc review | `relay-review` | [collaboration/adversarial-review.md](collaboration/adversarial-review.md) |
 | Independent blind design/bug council | `relay-council` | [collaboration/adversarial-review.md](collaboration/adversarial-review.md) |
-| Bounded worktree leaf implementation | `/relay-dispatch` | [collaboration/handoff-envelope.md](collaboration/handoff-envelope.md) |
+| Bounded worktree leaf implementation | `relay-dispatch` | [collaboration/handoff-envelope.md](collaboration/handoff-envelope.md) |
