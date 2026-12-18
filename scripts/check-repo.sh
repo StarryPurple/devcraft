@@ -36,8 +36,8 @@ echo "==> 5. devcraft interop, installer & worker-bind suite"
 
 if command -v ruff >/dev/null 2>&1; then
   echo "==> 6. optional Python lint & format (ruff)"
-  ruff check sdks/python templates/env/minimal-resolver-example.py skills/collab/devcraft-worker-bind/scripts skills/collab/relay-dispatch/scripts skills/research/lit-scout/scripts tests/interop
-  ruff format --check sdks/python templates/env/minimal-resolver-example.py skills/collab/devcraft-worker-bind/scripts skills/collab/relay-dispatch/scripts skills/research/lit-scout/scripts tests/interop
+  ruff check sdks/python templates/env/minimal-resolver-example.py skills/collab/devcraft-worker-bind/scripts skills/collab/relay-dispatch/scripts skills/collab/relay-review/scripts skills/research/lit-scout/scripts tests/interop
+  ruff format --check sdks/python templates/env/minimal-resolver-example.py skills/collab/devcraft-worker-bind/scripts skills/collab/relay-dispatch/scripts skills/collab/relay-review/scripts skills/research/lit-scout/scripts tests/interop
 fi
 
 echo "ALL CHECKS PASSED"
