@@ -76,6 +76,12 @@ for rel in \
   tls_v1.3.md \
   ruff_v0.5_migration.md \
   backup_manager.py \
+  db_backup.sh \
+  url_rewrite.py \
+  step1.md \
+  step2.md \
+  shard1.json \
+  shard2.json \
   vendor/x_v2.py \
   node_modules/a/b_v1.js \
   docs/archive/legacy_v1.md; do
@@ -95,10 +101,8 @@ for bad in \
   a/b/c_v10.py \
   foo_old.py \
   foo_bak.sh \
-  foo_backup.ts \
   foo_orig.c \
   foo_legacy.ts \
-  foo_rewrite.py \
   v8.js; do
   safe_name="$(printf '%s' "$bad" | tr '/.' '__')"
   f_bad="$(new_git_fixture "uncond_$safe_name")"
@@ -127,6 +131,10 @@ check_pair "app_copy" "app.py" "app_copy.py"
 check_pair "foo_tmp" "foo.py" "foo_tmp.py"
 check_pair "foo_next" "foo.py" "foo_next.py"
 check_pair "foo_draft" "foo.py" "foo_draft.py"
+check_pair "foo_backup" "foo.ts" "foo_backup.ts"
+check_pair "foo_rewrite" "foo.py" "foo_rewrite.py"
+check_pair "config_dot_new" "config.yaml" "config.new.yaml"
+check_pair "compound_copy" "archive.tar.gz" "archive_copy.tar.gz"
 check_pair "parser_new_dir" "parser/core.py" "parser_new/core.py"
 check_pair "parser2_dir" "parser/core.py" "parser2/core.py"
 

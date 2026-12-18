@@ -1,6 +1,6 @@
 ---
 name: relay-council
-description: "Fan out a pre-design architecture trade-off, root-cause diagnosis, or codebase investigation to 2-3 independent cold read-only models in parallel with zero peer cross-talk, then synthesize verified consensus vs. divergence against live repository code."
+description: "Fan out a pre-design architecture trade-off, root-cause diagnosis, or codebase investigation to 2-3 independent cold read-only models in parallel with zero peer cross-talk, then synthesize verified consensus vs. divergence against live repository code. Use for open option exploration or multi-hypothesis diagnosis—not for auditing a concrete diff or completed proposal (use relay-review) or interactive 1-on-1 premise questioning (invoke manual dialog-grill/dialog-spar)."
 ---
 
 # Independent Blind Multi-Model Council (`relay-council`)

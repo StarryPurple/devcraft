@@ -28,9 +28,10 @@ Usage: check-shadow-versions.sh [options]
 
 Rules:
   SV-NAM-01  Unconditional shadow-version / backup path segment (v[0-9]+ except dotted semver vX.Y;
-             suffixes _old/_bak/_backup/_orig/_legacy/_rewrite).
-  SV-NAM-02  Sibling-paired shadow file or directory (_new/_copy/_final/_next/_draft/_tmp or
-             trailing digits >= 2 when a canonical sibling exists in the same directory).
+             suffixes _old/_bak/_orig/_legacy).
+  SV-NAM-02  Sibling-paired shadow file or directory (_new/_copy/_final/_next/_draft/_tmp/_backup/
+             _rewrite, multi-dot infixes like config.new.yaml, or trailing digits >= 2 when an
+             unnumbered canonical sibling exists in the same directory).
   SV-AUD-01  Advisory warning emitted whenever the allowlist file itself is added or modified.
 
 Exit codes:
@@ -106,7 +107,7 @@ fi
 
 ROOT_ABS="$(cd "$ROOT" && pwd -P)"
 
-"$PYTHON_BIN" -P - "$ROOT_ABS" "$STAGED_MODE" "$NO_GIT" "$ALLOWLIST_ARG" <<'PY'
+"$PYTHON_BIN" -I - "$ROOT_ABS" "$STAGED_MODE" "$NO_GIT" "$ALLOWLIST_ARG" <<'PY'
 from __future__ import annotations
 
 import os
@@ -140,17 +141,18 @@ UNCONDITIONAL_V_RE = re.compile(
     r"(?:^|[_.-])v[0-9]+(?![0-9]|\.[0-9])(?:[_.-]|\Z)", re.IGNORECASE | re.ASCII
 )
 UNCONDITIONAL_FILE_SUFFIX_RE = re.compile(
-    r"[_.-](?:old|bak|backup|orig|legacy|rewrite)(?:[_.-]test)?(?=\.|\Z)",
+    r"[_.-](?:old|bak|orig|legacy)(?:[_.-]test)?(?=\.|\Z)",
     re.IGNORECASE | re.ASCII,
 )
 UNCONDITIONAL_DIR_RE = re.compile(
-    r"(?:^|[_.-])(?:old|bak|backup|orig|legacy|rewrite)\Z",
+    r"(?:^|[_.-])(?:old|bak|orig|legacy)\Z",
     re.IGNORECASE | re.ASCII,
 )
 
-# Tier 2: sibling-paired shadow patterns (only fail when canonical sibling exists in same dir).
+# Tier 2: sibling-paired shadow patterns (only fail when unnumbered canonical sibling exists).
 SIBLING_WORD_RE = re.compile(
-    r"^(.+?)[_.-](new|copy|final|next|draft|tmp)$", re.IGNORECASE | re.ASCII
+    r"^(.+?)[_.-](new|copy|final|next|draft|tmp|backup|rewrite)$",
+    re.IGNORECASE | re.ASCII,
 )
 SIBLING_DIGIT_RE = re.compile(r"^(.+?[A-Za-z_])([2-9]|[1-9][0-9]+)$", re.ASCII)
 
@@ -197,6 +199,18 @@ def is_excluded(rel_path: str, submodule_prefixes: tuple[str, ...]) -> bool:
     return False
 
 
+def iter_stem_ext_splits(filename: str) -> list[tuple[str, str]]:
+    """Yield `(stem, ext)` at every non-leading dot boundary (plus whole name if no ext).
+
+    Checking every dot boundary catches both compound extensions (`foo_new.tar.gz`)
+    and multi-dot shadow infixes (`config.new.yaml` alongside `config.yaml`).
+    """
+    dot_positions = [i for i, ch in enumerate(filename) if ch == "." and i > 0]
+    if not dot_positions:
+        return [(filename, "")]
+    return [(filename[:pos], filename[pos:]) for pos in dot_positions]
+
+
 def segment_has_shadow_token(seg: str, *, is_dir: bool) -> bool:
     if UNCONDITIONAL_V_RE.search(seg):
         return True
@@ -206,17 +220,10 @@ def segment_has_shadow_token(seg: str, *, is_dir: bool) -> bool:
         return bool(SIBLING_WORD_RE.match(seg) or SIBLING_DIGIT_RE.match(seg))
     if UNCONDITIONAL_FILE_SUFFIX_RE.search(seg):
         return True
-    stem, _ = split_stem_ext(seg)
-    return bool(SIBLING_WORD_RE.match(stem) or SIBLING_DIGIT_RE.match(stem))
-
-
-def split_stem_ext(filename: str) -> tuple[str, str]:
-    if filename.startswith(".") and filename.count(".") == 1:
-        return filename, ""
-    idx = filename.find(".")
-    if idx <= 0:
-        return filename, ""
-    return filename[:idx], filename[idx:]
+    return any(
+        SIBLING_WORD_RE.match(stem) or SIBLING_DIGIT_RE.match(stem)
+        for stem, _ in iter_stem_ext_splits(seg)
+    )
 
 
 def normalize_allowlist_entry(raw_entry: str) -> tuple[str, bool]:
@@ -438,29 +445,26 @@ def check_sibling(
         m_dig = SIBLING_DIGIT_RE.match(seg)
         if m_dig:
             base = m_dig.group(1).lower()
-            for cand in (base, f"{base}1"):
-                if cand in siblings and cand != seg.lower():
-                    return (
-                        f"directory {seg!r} is a numbered shadow copy alongside sibling directory {cand!r}"
-                    )
+            if base in siblings and base != seg.lower():
+                return (
+                    f"directory {seg!r} is a numbered shadow copy alongside sibling directory {base!r}"
+                )
 
-    # Check filename against sibling files in same directory.
+    # Check filename against sibling files in same directory across all dot boundaries.
     fname = parts[-1]
     parent = "/".join(parts[:-1])
     siblings = dir_files.get(parent, set())
-    stem, ext = split_stem_ext(fname)
-    ext_low = ext.lower()
+    for stem, ext in iter_stem_ext_splits(fname):
+        ext_low = ext.lower()
+        m_word = SIBLING_WORD_RE.match(stem)
+        if m_word:
+            cand = f"{m_word.group(1).lower()}{ext_low}"
+            if cand in siblings and cand != fname.lower():
+                return f"filename {fname!r} is a shadow copy alongside canonical sibling {cand!r}"
 
-    m_word = SIBLING_WORD_RE.match(stem)
-    if m_word:
-        cand = f"{m_word.group(1).lower()}{ext_low}"
-        if cand in siblings and cand != fname.lower():
-            return f"filename {fname!r} is a shadow copy alongside canonical sibling {cand!r}"
-
-    m_dig = SIBLING_DIGIT_RE.match(stem)
-    if m_dig:
-        base = m_dig.group(1).lower()
-        for cand in (f"{base}{ext_low}", f"{base}1{ext_low}"):
+        m_dig = SIBLING_DIGIT_RE.match(stem)
+        if m_dig:
+            cand = f"{m_dig.group(1).lower()}{ext_low}"
             if cand in siblings and cand != fname.lower():
                 return (
                     f"filename {fname!r} is a numbered shadow copy alongside sibling {cand!r}"

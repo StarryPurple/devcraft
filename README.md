@@ -35,6 +35,7 @@ repos:
       - id: docs-check
       - id: bash-check
       - id: env-validate
+      - id: shadow-versions-check
 ```
 
 All four hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`, `gates/check-shadow-versions.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Repository contracts live in `<repo>/.config/devcraft.toml`.

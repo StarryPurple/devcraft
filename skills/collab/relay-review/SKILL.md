@@ -1,6 +1,6 @@
 ---
 name: relay-review
-description: "Run a single-round cold cross-model adversarial review using a heterogeneous runner from ~/.config/devcraft/worker.toml (in READ-ONLY mode or preventive REPO_RO + PRIVATE_SCRATCH test-execution mode), separating Policy Ref from Target Scope and filtering all claims through a Second-Pass Adopt/Reframe/Reject audit."
+description: "Run a single-round cold cross-model adversarial review using a heterogeneous runner from ~/.config/devcraft/worker.toml (in READ-ONLY mode or preventive REPO_RO + PRIVATE_SCRATCH test-execution mode), separating Policy Ref from Target Scope and filtering all claims through a Second-Pass Adopt/Reframe/Reject audit. Use for auditing concrete diffs, code/doc changes, or completed proposals—not for open pre-design option exploration (use relay-council)."
 ---
 
 # Cross-Model Adversarial Review (`relay-review`)

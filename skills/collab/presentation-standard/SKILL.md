@@ -1,6 +1,6 @@
 ---
 name: presentation-standard
-description: "Write, structure, or review external analysis reports, stakeholder narratives, and presentation decks/slides by projecting internal work onto the target audience's cognitive base while matching visual weight to the rendered medium. Decoupled from repository file-architecture contracts; use whenever creating external reports, executive/partner briefs, narrative documents, or slide decks."
+description: "Write, structure, or review external analysis reports, stakeholder narratives, and presentation decks/slides by projecting internal work onto the target audience's cognitive base while matching visual weight to the rendered medium. Decoupled from repository file-architecture contracts; use for external reports, executive/partner briefs, narrative documents, or slide decks (not internal operator briefings, push digests, or diagnostic reports—invoke manual dialog-brief for those)."
 ---
 
 # Audience-Adapted Reports & Slides (`presentation-standard`)
