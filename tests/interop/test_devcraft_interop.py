@@ -1374,8 +1374,15 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotEqual(res_no_git.returncode, 0)
             self.assertIn("destructive_or_git", res_no_git.stderr)
 
-            # 2. Rejects malicious allowlist paths (traversal, abs, .git, glob)
-            for bad_allow in ("../escape.py", "/etc/passwd", ".git/config", "src/*.py"):
+            # 2. Rejects malicious allowlist paths (traversal, abs, .git, nested .git, glob)
+            for bad_allow in (
+                "../escape.py",
+                "/etc/passwd",
+                ".git/config",
+                "sub/.git/config",
+                "a/b/.git",
+                "src/*.py",
+            ):
                 res_bad_path = subprocess.run(
                     [
                         sys.executable,

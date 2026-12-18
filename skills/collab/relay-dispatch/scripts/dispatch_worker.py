@@ -88,7 +88,11 @@ def normalize_allowlist(raw_paths: list[str]) -> tuple[str, ...]:
             raise ValueError(f"allowlist requires clean relative paths: {item!r}")
         posix = item.replace("\\", "/")
         parts = [p for p in posix.split("/") if p not in ("", ".")]
-        if not parts or any(p == ".." for p in parts) or parts[0] == ".git":
+        if (
+            not parts
+            or any(p == ".." for p in parts)
+            or any(p == ".git" for p in parts)
+        ):
             raise ValueError(
                 f"allowlist forbids parent traversal or .git paths: {item!r}"
             )
