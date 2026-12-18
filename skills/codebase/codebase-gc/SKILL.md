@@ -31,7 +31,7 @@ Run only the passes relevant to the repository's active stack and current health
 
 1. Run ecosystem-native dead-code and unused-dependency analyzers (`knip`, `vulture`, `cargo-udeps`/compiler warnings, `deadcode`, etc.) where available.
 2. Verify every flagged file, export, or dependency has zero dynamic, reflection, CLI-entrypoint, or external-consumer callers before deleting.
-3. Delete confirmed dead code and stale exclusion entries; re-run full tests and commit cleanly.
+3. Delete confirmed dead code, shadow-version duplicates (`*_v1`/`*_v2`/`*_old`/`*_bak`/sibling `*_new` — verify with `gates/check-shadow-versions.sh`), and stale exclusion entries; re-run full tests and commit cleanly. For replacement rewrites on dirty trees, checkpoint first rather than forking shadow copies; isolate independent outer-untracked nested tools via a detached `GIT_DIR` under `${XDG_DATA_HOME:-$HOME/.local/share}/devcraft/subvcs/` (never `~/.cache/`, and note it sits outside outer-repo remote backups).
 
 ### 3. Ratchet tightening & suppression audit
 
@@ -49,7 +49,7 @@ Follow [references/sensor-graduation.md](references/sensor-graduation.md):
    - stale file paths, outdated commands, or contradictions against native configs and `docs/architecture.md`;
    - repeatable, mechanically checkable rules still expressed only as prose.
 2. For each repeatable failure mode, push the fix as far down the constraint hierarchy as fits: API/type design (make invalid states unrepresentable) → built-in linter / native boundary config → `ast-grep`/Semgrep rule → small repo-native `verify-*` script or runtime test.
-3. **Anti-pattern contagion sweep**: when a replacement pattern is adopted in Core code, sweep or lint-ban remaining deprecated instances (preserving historical reproducibility artifacts) so AI agents stop copying legacy workarounds.
+3. **Anti-pattern contagion sweep**: when a replacement pattern is adopted in Core code, sweep or lint-ban remaining deprecated instances and shadow-version copies (`gates/check-shadow-versions.sh`, preserving sealed historical reproducibility artifacts and explicit prefix-allowlisted external wire versions) so AI agents stop copying legacy workarounds.
 4. Embed a **concrete one-line fix instruction** inside every custom diagnostic message.
 5. Wire the sensor into local hooks (respecting sequential format-before-check ordering) and CI, add at least one positive and one negative regression test, and verify the repo passes clean.
 6. **Coverage-verified prose pruning**: only after verifying that the graduated sensor covers the exact same scope, exception handling, and normal check entry points as the prose rule, delete the duplicated prose predicate from `AGENTS.md`, `docs/architecture.md`, or repo-local `.agents/skills/*`—retaining a concise pre-edit pointer wherever knowing the rule before editing prevents wasted implementation work.

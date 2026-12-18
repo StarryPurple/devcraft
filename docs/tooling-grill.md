@@ -8,7 +8,7 @@ Separate **execution runners** from **checking sensors**:
 
 | Category | Examples | Valid States | Default Policy |
 | :--- | :--- | :--- | :--- |
-| **Core (Built-in)** | `gates/check-docs.sh`, `gates/check-bash.sh` (`bash -n`), `gates/check-env.sh` | `enabled` / `disabled` | Enabled when the pillar is adopted; zero external binary install |
+| **Core (Built-in)** | `gates/check-docs.sh`, `gates/check-bash.sh` (`bash -n`), `gates/check-env.sh`, `gates/check-shadow-versions.sh` | `enabled` / `disabled` | Enabled when the pillar is adopted; zero external binary install |
 | **Hook Runners** | `prek`, `pre-commit`, `lefthook` | `enabled` / `disabled` | Confirm before wiring; never treat as `advisory` |
 | **Standard Ecosystem Sensors** | `ruff` (Python), `rustfmt`/`clippy` (Rust), `shfmt`/`shellcheck` (Shell) | `off` / `advisory` / `blocking` | Confirm in grill before installing or writing CI/hook entries |
 | **Advanced / Optional Sensors** | `lychee`, `vale`, `tach`, `pyright`, `detect-secrets`, `gitleaks` | `off` / `advisory` / `blocking` | **Strictly opt-in.** Never auto-install or wire as `blocking` without explicit collaborator approval |

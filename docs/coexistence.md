@@ -28,6 +28,6 @@
 ## Verification matrix
 
 Coexistence is verified automatically across `sdks/python/tests/test_devcraft_env.py` and `tests/interop/test_devcraft_interop.py`:
-1. Unified `.config/devcraft.toml` carrying both `[docs]` (`i18n-en-zh`, tight `BD010` budget, `notes = true`, `archive_seal = true`) and `[env]` (`.devcraft/profiles/`, `.env.example` vs. `BE021` reserved-path rejection) passes standalone `check-docs.sh`, `check-bash.sh`, and `check-env.sh`.
+1. Unified `.config/devcraft.toml` carrying both `[docs]` (`i18n-en-zh`, tight `BD010` budget, `notes = true`, `archive_seal = true`) and `[env]` (`.devcraft/profiles/`, `.env.example` vs. `BE021` reserved-path rejection) passes standalone `check-docs.sh`, `check-bash.sh`, `check-env.sh`, and `check-shadow-versions.sh`.
 2. Docs-only `.config/devcraft.toml` passes static `check-env.sh validate-contract`, while personal keys (`[human]`, `[runners]`) fail both `BD002` and `BE002`.
 3. `devcraft-worker-bind` (`bind_worker.py`) manages `${DEVCRAFT_CONFIG}/worker.toml` and client blocks without touching repository trees or breaking `install.sh --uninstall`.

@@ -24,3 +24,11 @@
   language: script
   pass_filenames: false
   files: '^\.config/devcraft\.(toml|json)$'
+
+- id: shadow-versions-check
+  name: devcraft shadow-version naming gate
+  description: Block v1/v2/old/bak/legacy and sibling shadow files or directories so version history stays in Git.
+  entry: gates/check-shadow-versions.sh
+  language: script
+  pass_filenames: false
+  always_run: true

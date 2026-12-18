@@ -24,9 +24,11 @@ echo "==> 1. devcraft docs deterministic gate"
 echo "==> 2. devcraft docs conformance suite"
 ./gates/conformance/run.sh
 
-echo "==> 3. devcraft codebase Bash hygiene & conformance suite"
+echo "==> 3. devcraft codebase Bash & shadow-version hygiene suites"
 ./gates/check-bash.sh --root "$ROOT" --max-suppressions 0
 ./gates/test-check-bash.sh
+./gates/check-shadow-versions.sh --root "$ROOT"
+./gates/test-check-shadow-versions.sh
 
 echo "==> 4. devcraft-env Python SDK unit & coexistence suite"
 "$PYTHON_BIN" -m unittest discover -s sdks/python/tests -v

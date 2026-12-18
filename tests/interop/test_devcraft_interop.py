@@ -302,6 +302,9 @@ class TestDevcraftInterop(unittest.TestCase):
             # Runtime sync must strip repo-development test suites from DEVCRAFT_HOME.
             self.assertFalse((runtime_home / "gates" / "conformance").exists())
             self.assertFalse((runtime_home / "gates" / "test-check-bash.sh").exists())
+            self.assertFalse(
+                (runtime_home / "gates" / "test-check-shadow-versions.sh").exists()
+            )
             self.assertFalse((runtime_home / "sdks" / "python" / "tests").exists())
             self.assertTrue(
                 (
@@ -572,7 +575,12 @@ class TestDevcraftInterop(unittest.TestCase):
                 encoding="utf-8",
             )
             # All three script gates pass on the same unified consumer repo without copying scripts.
-            for gate in ("check-docs.sh", "check-bash.sh", "check-env.sh"):
+            for gate in (
+                "check-docs.sh",
+                "check-bash.sh",
+                "check-env.sh",
+                "check-shadow-versions.sh",
+            ):
                 proc = subprocess.run(
                     [str(REPO_ROOT / "gates" / gate)],
                     cwd=repo,

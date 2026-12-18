@@ -15,6 +15,7 @@ Objective & Spec:
 Mandatory Pre-Edit & Purity Rules:
 - Scan upstream callers, importers, and sibling tests before editing.
 - Fix root causes cleanly; do not add broad exception-swallowing, silent fallbacks, or out-of-allowlist edits.
+- Edit canonical files in place and delete superseded files in the same change: never create `v1`/`v2`/`_old`/`_bak`/`_legacy`/`_rewrite` or sibling `_new`/`_copy`/`foo2` shadow copies as makeshift backups (checkpoint via Git or detached `GIT_DIR` under `~/.local/share/devcraft/subvcs/` before replacement rewrites; keep `gates/check-shadow-versions.sh` green).
 - Never run git commit, git push, or modify shared git config/refs.
 
 Non-Goals:

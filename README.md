@@ -6,7 +6,7 @@ Language-agnostic engineering harness and provider-agnostic collaboration protoc
 
 | Surface | Location | Purpose |
 | :--- | :--- | :--- |
-| **Deterministic Gates** | `gates/` | Standalone CLI & `.pre-commit-hooks.yaml` script hooks: `check-docs.sh`, `check-bash.sh`, `check-env.sh` |
+| **Deterministic Gates** | `gates/` | Standalone CLI & `.pre-commit-hooks.yaml` script hooks: `check-docs.sh`, `check-bash.sh`, `check-env.sh`, `check-shadow-versions.sh` |
 | **Specifications** | `docs/` | Canonical specs (`docs-spec.md`, `codebase-quality-model.md`, `env-contract-spec.md`, `coexistence.md`, `tooling-grill.md`) |
 | **Language SDKs** | `sdks/python/` | Python 3.10+ `devcraft-env` package (zero deps on 3.11+, `tomli` on 3.10; `#subdirectory=sdks/python`) |
 | **Templates** | `templates/` | Unified `.config/devcraft.toml` contract (`devcraft.toml.tmpl`) plus `docs/`, `codebase/`, `env/`, and `collab/` starters |
@@ -37,7 +37,7 @@ repos:
       - id: env-validate
 ```
 
-All three hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Repository contracts live in `<repo>/.config/devcraft.toml`.
+All four hooks run via `language: script` (`gates/check-docs.sh`, `gates/check-bash.sh`, `gates/check-env.sh`, `gates/check-shadow-versions.sh`), keeping this repository root language-agnostic with zero root `pyproject.toml`. Repository contracts live in `<repo>/.config/devcraft.toml`.
 
 ### 3. Consume `devcraft-env` in Python 3.10+ Repositories
 
