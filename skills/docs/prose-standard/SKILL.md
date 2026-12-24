@@ -22,7 +22,7 @@ Write enough to preserve the exact contract, then remove reasoning transcripts, 
 4. **Place first, meaning second**: name files, paths, flags, and commands before glossing their concept.
 5. **One canonical home per fact**: state each fact in its owning tier (`docs/AGENTS.md`) and link everywhere else.
 6. **Match visual weight to conceptual topology**: use headings, code fences, tables, nested lists, and selective `**Term**: fact` bold anchors for independent lookup items and hierarchy trees; keep cohesive facets of one unified object inline (e.g., Chinese `、` or compact parallel phrases).
-7. **Positive anchoring & bounded claims**: prefer positive definitions (with targeted exclusions where needed) over sprawling negative lists; retain `not A, but B` (`不是 A，而是 B`) only when overwriting an active prior claim or anchoring a downstream reference; omit ungrounded superlatives (`most`, `best`, `最`, `绝对`) unless ordered over an explicit bounded set.
+7. **Positive anchoring & bounded claims**: prefer positive definitions (with targeted exclusions where needed) over sprawling negative lists; omit redundant negative-complement disclaimers (`"cannot be called X"`, `"does not constitute Y"`, `"不能称..."`) that merely restate the logical complement of an already-stated positive scope unless explicitly requested or disclosing an unmet requirement/gate (preserve independently informative `never` guarantees and exceptions under Complete-proposition preservation); retain `not A, but B` (`不是 A，而是 B`) only when overwriting an active prior claim or anchoring a downstream reference; omit ungrounded superlatives (`most`, `best`, `最`, `绝对`) unless ordered over an explicit bounded set.
 
 ## Complete-proposition preservation
 
