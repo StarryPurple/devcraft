@@ -12,6 +12,12 @@ Output Language: <EXPLICIT_OR_REPO_PRIMARY_OR_EN> (observable output only; keep 
 Objective & Spec:
 <EXACT_BEHAVIOR_AND_SIGNATURE_CONTRACT>
 
+Mainline Wiring Checklist (complete every applicable, authorized item before `STATUS: OK`; emit `STATUS: BLOCKED` immediately on allowlist/permission barriers or unresolvable ambiguities):
+1. <implement core change inside allowlist>
+2. <wire change into every in-scope caller / export seam>
+3. <delete superseded legacy code/config paths in place>
+4. <execute the concrete Verification command below>
+
 Mandatory Pre-Edit & Purity Rules:
 - Scan upstream callers, importers, and sibling tests before editing.
 - Fix root causes cleanly; do not add broad exception-swallowing, silent fallbacks, or out-of-allowlist edits.
@@ -39,8 +45,9 @@ NOTES_OR_BLOCKERS: <concise root-cause summary or exact missing precondition>
 ## Post-Run Primary Audit Checklist
 
 1. Run `python3 $DEVCRAFT_HOME/skills/collab/relay-dispatch/scripts/dispatch_worker.py audit --worktree <wt_path> --base-sha "$BASE_SHA" --allow <rel_path> ...` (or inspect NUL-delimited `git -C <wt_path> status --porcelain=v1 -z --untracked-files=all` and `git -C <wt_path> diff "$BASE_SHA"`): confirm `HEAD == "$BASE_SHA"`, every modified, staged, or untracked path is inside `Write Boundary`, inspect every untracked file's type and full contents, and reject unexpected symlinks, special files, or escape artifacts.
-2. Inspect every diff hunk and new file for hidden contract drift, swallowed errors, or weakened test assertions (remember: `diff --stat` alone cannot establish compliance).
-3. Integrate the exact audited tracked diff plus audited untracked files onto the primary worktree and re-run the target repository's verification gate (plus cold heterogeneous verification for high-risk diffs) before authorized cleanup (`dispatch_worker.py cleanup --confirm-git` / `git worktree remove <wt_path>` + `git worktree prune`; preserve dirty/failed worktrees until inspected).
+2. Inspect every diff hunk and new file for hidden contract drift, swallowed errors, weakened test assertions, or mocked-away module boundaries; confirm cross-module seam correctness via the unmocked producer-to-consumer checks in step 3.
+3. For multi-module batches or cross-module refactors, apply the exact audited tracked diffs plus audited untracked files onto a detached staging worktree pinned to `BASE_SHA`, verify **passing unmocked producer-to-consumer mainline/contract tests** (sealed outside worker `Write Boundary`), and complete an **adjudicated cold Seam Inspection** (`relay-review`) on that same pinned composite before primary integration (re-verify if the composite drifts).
+4. Integrate the exact audited tracked diff plus audited untracked files onto the primary worktree and run final repository gates (plus cold heterogeneous verification for high-risk diffs) before authorized cleanup (`dispatch_worker.py cleanup --confirm-git` / `git worktree remove <wt_path>` + `git worktree prune`; preserve dirty/failed worktrees until inspected).
 
 ## Explicit Trusted Write-Mode Adapters (`scripts/dispatch_worker.py`)
 

@@ -291,6 +291,12 @@ class TestReviewSandboxUnit(unittest.TestCase):
         self.assertEqual(extra_env["DSH_HOME"], str(dsh_home.resolve()))
 
     def test_env_unwrapping_and_codex_override_rejections(self) -> None:
+        self.assertEqual(
+            self.mod._parse_codex_config_override('model_reasoning_effort="max"'),
+            'model_reasoning_effort="max"',
+        )
+        with self.assertRaises(ValueError):
+            self.mod._parse_codex_config_override("model_reasoning_effort=ultra")
         with self.assertRaises(ValueError):
             self.mod._unwrap_env_command("env", ["SECRET=1", "codex", "exec"])
         with self.assertRaises(ValueError):

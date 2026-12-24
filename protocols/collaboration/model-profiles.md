@@ -23,6 +23,16 @@ Select or adapt the entry matching the failure mode you actually observe on a lo
 | **Fast-pass omission of hard limits & config drift** | `Verify numeric ceilings, validator rules, startup side effects, and cross-file identifier parity against exact file:line quotes before concluding; mark unchecked scopes explicitly.` | Shallow fast-tier skims missing test/config boundaries |
 | **Fragmented reads & reasoning/output verbosity** | `Batch independent file reads in the opening turn to preserve prefix cache, then return only decision-changing findings within the output word budget; omit exploratory narration.` | Uncached multi-round read tax and oversized cold-subagent output |
 
+## Reasoning-Effort Tiering (Decision Complexity × Blast Radius)
+
+Route reasoning effort by **invariant density and integration blast radius** rather than splitting "planning high, coding low" (on Codex-family adapters, `model_reasoning_effort` supports `minimal` / `low` / `medium` / `high` / `xhigh` / `max`; auto-delegating effort modes such as `ultra` remain excluded from single-process leaf adapters):
+
+| Tier | Workload Profile | Recommended Runner Role / Effort |
+| :--- | :--- | :--- |
+| **Deep Reasoning (`max`)** | Coupled core architecture, invariant-heavy / security / concurrency implementation, subtle root-cause debugging, and high-risk **Pre-Merge Seam Inspection** | Flagship high-precision runner at maximum leaf effort (e.g., `model_reasoning_effort="max"`) |
+| **Bounded Complex (`xhigh`)** | Contract-locked single-module feature implementation with non-trivial internal logic | Flagship runner at `xhigh` |
+| **High-Fanout / Mechanical (`low` / `medium` / fast)** | Bulk unit-test generation, boilerplate migrations, and wide read-only evidence sweeps (e.g., `10–30+` leaves) | Low-cost fast external CLI or `low`/`medium` effort |
+
 ## Calibration Loop
 
 1. Start a newly bound runner in `worker.toml` with `counter_bias = ""` (empty) until an actual recurring bias appears across runs.

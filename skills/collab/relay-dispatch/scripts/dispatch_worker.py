@@ -45,7 +45,7 @@ PROXY_URL_KEYS = frozenset(
 NO_PROXY_KEYS = frozenset({"no_proxy", "NO_PROXY"})
 ALLOWED_PROXY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
 ALLOWED_CODEX_REASONING_EFFORTS = frozenset(
-    {"minimal", "low", "medium", "high", "xhigh"}
+    {"minimal", "low", "medium", "high", "xhigh", "max"}
 )
 ALLOWED_CODEX_READ_ONLY_FLAGS_NO_VAL = frozenset({"--ephemeral", "--json", "--search"})
 ALLOWED_CODEX_READ_ONLY_FLAGS_WITH_VAL = frozenset({"-s", "--sandbox"})

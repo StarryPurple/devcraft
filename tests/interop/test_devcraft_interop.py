@@ -1640,6 +1640,12 @@ class TestDevcraftInterop(unittest.TestCase):
         self.assertIn("gpt-6.3-astra", cmd)
         self.assertIn('model_reasoning_effort="high"', cmd)
         self.assertEqual(cmd[-2:], ["--", "-leading-dash-prompt"])
+        self.assertEqual(
+            dw._parse_codex_config_override('model_reasoning_effort="max"'),
+            'model_reasoning_effort="max"',
+        )
+        with self.assertRaises(ValueError):
+            dw._parse_codex_config_override("model_reasoning_effort=ultra")
 
         # 2. env-wrapped dsh with leading -- and proxy preserves proxy & forces workspace-write
         kind_d, cmd_d, env_d = dw.build_trusted_write_adapter(
