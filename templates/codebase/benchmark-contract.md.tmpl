@@ -25,7 +25,16 @@ python3 "$PERF_RUN" --label candidate --items {{SAMPLE_ITEM_COUNT}} -- {{BENCHMA
 | **Wall-clock / throughput** | `{{TARGET_ITEMS_PER_SEC_OR_MAX_SEC}}` | Primary optimization metric on identical representative inputs |
 | **Peak RAM / VRAM** | `<= {{MAX_RAM_GB}} GB` RAM, `<= {{MAX_VRAM_GB}} GB` VRAM | Leave safe OOM headroom; avoid silent swap or fragmentation |
 | **Thread / concurrency cap** | `OMP_NUM_THREADS={{OMP_THREADS}}`, max workers `<= {{MAX_WORKERS}}` | Prevent nested-parallelism CPU oversubscription |
-| **GPU activity (diagnostic)** | Steady-state compute phase `{{GPU_DIAGNOSTIC_NOTE}}` | Treat `nvidia-smi` `utilization.gpu` as device-wide diagnostic only; profile stalls with `torch.profiler` or `nsys` when below expectation |
+| **GPU activity (diagnostic)** | Steady-state compute phase `{{GPU_DIAGNOSTIC_NOTE}}` | Escalate `GPU-Util -> SM Active -> Tensor Active -> MFU`; treat `nvidia-smi` / `perf_run.py` `utilization.gpu` as device-wide presence only (high `GPU-Util` with low throughput still requires `torch.profiler` / `nsys` / hardware counters) |
+
+## Distributed GPU Training Telemetry (Optional — Multi-Rank Training Only)
+
+Delete this section for CPU-only or single-process workloads.
+
+- **Straggler visibility**: buffer per-step `data_wait` and optimizer-step `step_s` locally on data-loading ranks; batch element-wise `MAX` across the DP group on a shared, phase-guarded logging boundary (never per-step blocking syncs) and retain straggler rank identity (`argmax`/timeline).
+- **Steady-state throughput & tail distribution**: report per-GPU throughput (`samples/s/GPU` or `tokens/s/GPU` with explicit denominator) alongside post-warmup steady-state `step_s` (`mean`, `median`, `p95`, sample count `n`, excluding warmup/eval/checkpoint phases); investigate `mean / median > 1.3` and checkpoint wall-clock gaps exceeding `~1%`.
+- **Verified MFU hygiene**: log finite MFU on global rank 0 only when effective forward+backward FLOPs (excluding activation recomputation, matching SKU + compute-dtype dense non-sparse peak via read-only runtime metadata) are verified; omit/`None` otherwise without mutating frozen checkpoint/resume configs.
+- **Clean A/B attribution**: fix effective global batch, input distribution, hardware, and numerical parity; change one lever per iteration (or explicitly declare coupled levers).
 
 ## Simplicity Exit Clause
 
