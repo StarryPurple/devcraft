@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -383,22 +384,24 @@ class TestReviewSandboxUnit(unittest.TestCase):
         os.chdir(caller_cwd)
         self.addCleanup(os.chdir, old_cwd)
 
-        real_run = subprocess.run
-
         # 1. Mocked codex launch writes to resolved -o path outside scratch
-        def fake_codex_run(argv, **kwargs):
-            if argv and argv[0] == "git":
-                return real_run(argv, **kwargs)
-            out_path = Path(argv[argv.index("-o") + 1])
+        def fake_codex_stream(
+            exec_cmd, *, cwd, env, timeout_s, stdout_path, stderr_path
+        ):
+            out_path = Path(exec_cmd[exec_cmd.index("-o") + 1])
             self.assertTrue(out_path.is_absolute())
             out_path.write_text(long_report, encoding="utf-8")
-            return subprocess.CompletedProcess(argv, 0, stdout=long_report, stderr="")
+            stdout_path.write_text(long_report, encoding="utf-8")
+            stderr_path.write_text("", encoding="utf-8")
+            return 0, False, False, 0.05
 
         with (
             mock.patch.object(
                 self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
             ),
-            mock.patch.object(self.mod.subprocess, "run", side_effect=fake_codex_run),
+            mock.patch.object(
+                self.mod, "_run_streaming_with_timeout", side_effect=fake_codex_stream
+            ),
         ):
             rc = self.mod.main(
                 [
@@ -421,14 +424,16 @@ class TestReviewSandboxUnit(unittest.TestCase):
             )
 
         # 2. Mocked dsh launch delivers full stdout (>800 chars) to relative out_file
-        def fake_dsh_run(argv, **kwargs):
-            if argv and argv[0] == "git":
-                return real_run(argv, **kwargs)
-            return subprocess.CompletedProcess(argv, 0, stdout=long_report, stderr="")
+        def fake_dsh_stream(exec_cmd, *, cwd, env, timeout_s, stdout_path, stderr_path):
+            stdout_path.write_text(long_report, encoding="utf-8")
+            stderr_path.write_text("", encoding="utf-8")
+            return 0, False, False, 0.05
 
         with (
             mock.patch.object(self.mod.shutil, "which", return_value="/usr/bin/bwrap"),
-            mock.patch.object(self.mod.subprocess, "run", side_effect=fake_dsh_run),
+            mock.patch.object(
+                self.mod, "_run_streaming_with_timeout", side_effect=fake_dsh_stream
+            ),
         ):
             rc = self.mod.main(
                 [
@@ -449,6 +454,330 @@ class TestReviewSandboxUnit(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertEqual(
                 (caller_cwd / "rel_dsh.md").read_text(encoding="utf-8"), long_report
+            )
+
+    def test_preflight_scope_estimator_and_timeout_salvage_topologies(self) -> None:
+        cfg_path = self.tmp / "worker.toml"
+        _write_worker_toml(cfg_path, read_and_test="auto")
+        safe_repo = self.tmp / "safe_repo"
+        safe_repo.mkdir()
+        _init_git_repo(safe_repo)
+
+        # Create >2,100 added lines to trigger dsh reassessment warning while codex stays clear.
+        (safe_repo / "big.py").write_text(
+            "".join(f"x_{i} = {i}\n" for i in range(2100)), encoding="utf-8"
+        )
+        rep_dsh = self.mod.estimate_review_scope(safe_repo, adapter_kind="dsh")
+        self.assertGreaterEqual(rep_dsh["diff_lines"], 2100)
+        self.assertTrue(rep_dsh["split_recommended"])
+        self.assertEqual(rep_dsh["recommended_timeout_s"], 600)
+
+        rep_codex = self.mod.estimate_review_scope(safe_repo, adapter_kind="codex")
+        self.assertFalse(rep_codex["split_recommended"])
+        self.assertEqual(rep_codex["recommended_timeout_s"], 900)
+
+        # Preflight validates verify_seconds headroom, bad base_ref, non-git dir, and unborn HEAD.
+        rep_verify = self.mod.estimate_review_scope(
+            safe_repo, adapter_kind="codex", verify_seconds=750
+        )
+        self.assertTrue(rep_verify["split_recommended"])
+        with self.assertRaises(ValueError):
+            self.mod.estimate_review_scope(safe_repo, base_ref="no-such-ref")
+        non_git = self.tmp / "not_a_repo"
+        non_git.mkdir()
+        with self.assertRaises(ValueError):
+            self.mod.estimate_review_scope(non_git)
+
+        unborn = self.tmp / "unborn_repo"
+        unborn.mkdir()
+        subprocess.run(["git", "init", "-q", str(unborn)], check=True)
+        (unborn / "staged.py").write_text("a = 1\nb = 2\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(unborn), "add", "staged.py"], check=True)
+        (unborn / "raw.bin").write_bytes(b"\x00\x01\x02")
+        rep_unborn = self.mod.estimate_review_scope(unborn, adapter_kind="dsh")
+        self.assertEqual(rep_unborn["lines_added"], 2)
+        self.assertEqual(rep_unborn["binary_files"], 1)
+
+        prompt = self.tmp / "prompt.txt"
+        prompt.write_text("review", encoding="utf-8")
+
+        # Topology A: silent runner times out -> exit 124, TIMEOUT JSON, 0 partial bytes, no out_file.
+        out_a = self.tmp / "timeout_silent.md"
+        with (
+            mock.patch.object(
+                self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+            ),
+            mock.patch.object(
+                self.mod,
+                "build_review_runner_cmd",
+                return_value=(
+                    "dsh",
+                    [sys.executable, "-c", "import time; time.sleep(10)"],
+                    {},
+                    safe_repo.resolve(),
+                ),
+            ),
+        ):
+            import io
+            from contextlib import redirect_stdout
+
+            captured = io.StringIO()
+            with redirect_stdout(captured):
+                rc_a = self.mod.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "launch",
+                        "--repo",
+                        str(safe_repo),
+                        "--runner",
+                        "dsh_rev",
+                        "--prompt-file",
+                        str(prompt),
+                        "--out-file",
+                        str(out_a),
+                        "--timeout",
+                        "1",
+                        "--no-persist-dsh-sessions",
+                    ]
+                )
+            self.assertEqual(rc_a, 124)
+            data_a = json.loads(captured.getvalue())
+            self.assertEqual(data_a["status"], "TIMEOUT")
+            self.assertTrue(data_a["timed_out"])
+            self.assertFalse(data_a["report_delivered"])
+            self.assertTrue(data_a["repo_unchanged"])
+            self.assertEqual(data_a["partial_bytes"], 0)
+            self.assertFalse(out_a.exists())
+
+        # Topology B: streaming runner writes partial findings + spawns grandchild before timeout.
+        out_b = self.tmp / "timeout_stream.md"
+        grandchild_pid_file = self.tmp / "gc.pid"
+        stream_code = (
+            "import subprocess, sys, time; from pathlib import Path; "
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+            f"Path({str(grandchild_pid_file)!r}).write_text(str(p.pid)); "
+            "sys.stdout.write('PARTIAL_FINDING_LINE\\n'); sys.stdout.flush(); "
+            "time.sleep(10)"
+        )
+        with (
+            mock.patch.object(
+                self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+            ),
+            mock.patch.object(
+                self.mod,
+                "build_review_runner_cmd",
+                return_value=(
+                    "dsh",
+                    [sys.executable, "-c", stream_code],
+                    {},
+                    safe_repo.resolve(),
+                ),
+            ),
+        ):
+            captured_b = io.StringIO()
+            with redirect_stdout(captured_b):
+                rc_b = self.mod.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "launch",
+                        "--repo",
+                        str(safe_repo),
+                        "--runner",
+                        "dsh_rev",
+                        "--prompt-file",
+                        str(prompt),
+                        "--out-file",
+                        str(out_b),
+                        "--timeout",
+                        "1",
+                        "--no-persist-dsh-sessions",
+                    ]
+                )
+            self.assertEqual(rc_b, 124)
+            data_b = json.loads(captured_b.getvalue())
+            self.assertEqual(data_b["status"], "TIMEOUT")
+            self.assertFalse(data_b["report_delivered"])
+            self.assertGreater(data_b["partial_bytes"], 0)
+            self.assertTrue(data_b["repo_unchanged"])
+            self.assertFalse(out_b.exists())
+            partial_p = Path(data_b["partial_stdout_path"])
+            self.assertIn("PARTIAL_FINDING_LINE", partial_p.read_text(encoding="utf-8"))
+            if os.name == "posix" and grandchild_pid_file.exists():
+                gc_pid = int(grandchild_pid_file.read_text(encoding="utf-8").strip())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(gc_pid, 0)
+
+        # Topology C: codex writes draft to private staged out_file before timeout -> segregated to .partial.
+        out_c = self.tmp / "timeout_codex.md"
+
+        def build_codex_partial_cmd(
+            runner_id, runner_cfg, *, repo, scratch, prompt, out_file, **kwargs
+        ):
+            code = (
+                f"import time; from pathlib import Path; "
+                f"Path({str(out_file)!r}).write_text('UNFINISHED_DRAFT'); "
+                "time.sleep(10)"
+            )
+            return ("codex", [sys.executable, "-c", code], {}, safe_repo.resolve())
+
+        with (
+            mock.patch.object(
+                self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+            ),
+            mock.patch.object(
+                self.mod, "build_review_runner_cmd", side_effect=build_codex_partial_cmd
+            ),
+        ):
+            captured_c = io.StringIO()
+            with redirect_stdout(captured_c):
+                rc_c = self.mod.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "launch",
+                        "--repo",
+                        str(safe_repo),
+                        "--runner",
+                        "codex_rev",
+                        "--prompt-file",
+                        str(prompt),
+                        "--out-file",
+                        str(out_c),
+                        "--timeout",
+                        "1",
+                    ]
+                )
+            self.assertEqual(rc_c, 124)
+            data_c = json.loads(captured_c.getvalue())
+            self.assertEqual(data_c["status"], "TIMEOUT")
+            self.assertFalse(data_c["report_delivered"])
+            self.assertFalse(out_c.exists())
+            self.assertEqual(
+                Path(data_c["partial_out_file_path"]).read_text(encoding="utf-8"),
+                "UNFINISHED_DRAFT",
+            )
+
+        # Topology D: non-zero runner exit must NOT publish stdout to --out-file.
+        out_d = self.tmp / "error_dsh.md"
+        with (
+            mock.patch.object(
+                self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+            ),
+            mock.patch.object(
+                self.mod,
+                "build_review_runner_cmd",
+                return_value=(
+                    "dsh",
+                    [
+                        sys.executable,
+                        "-c",
+                        "print('CRASH_OUTPUT'); raise SystemExit(1)",
+                    ],
+                    {},
+                    safe_repo.resolve(),
+                ),
+            ),
+        ):
+            captured_d = io.StringIO()
+            with redirect_stdout(captured_d):
+                rc_d = self.mod.main(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "launch",
+                        "--repo",
+                        str(safe_repo),
+                        "--runner",
+                        "dsh_rev",
+                        "--prompt-file",
+                        str(prompt),
+                        "--out-file",
+                        str(out_d),
+                        "--timeout",
+                        "5",
+                        "--no-persist-dsh-sessions",
+                    ]
+                )
+            self.assertEqual(rc_d, 1)
+            data_d = json.loads(captured_d.getvalue())
+            self.assertEqual(data_d["status"], "ERROR")
+            self.assertFalse(data_d["report_delivered"])
+            self.assertFalse(out_d.exists())
+            self.assertIn(
+                "CRASH_OUTPUT",
+                Path(data_d["partial_stdout_path"]).read_text(encoding="utf-8"),
+            )
+
+        # Topology E: external wrapper SIGTERM -> CANCELLED (exit 143), process group killed, no out_file.
+        if os.name == "posix":
+            out_e = self.tmp / "cancelled_dsh.md"
+            ready_flag = self.tmp / "cancel_ready.flag"
+            cancel_code = (
+                "import sys, time; from pathlib import Path; "
+                "sys.stdout.write('CANCELLED_PARTIAL\\n'); sys.stdout.flush(); "
+                f"Path({str(ready_flag)!r}).write_text('ready'); "
+                "time.sleep(10)"
+            )
+
+            def _send_sigterm_when_ready() -> None:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    if ready_flag.exists():
+                        os.kill(os.getpid(), signal.SIGTERM)
+                        return
+                    time.sleep(0.05)
+
+            sig_thread = threading.Thread(target=_send_sigterm_when_ready, daemon=True)
+            with (
+                mock.patch.object(
+                    self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+                ),
+                mock.patch.object(
+                    self.mod,
+                    "build_review_runner_cmd",
+                    return_value=(
+                        "dsh",
+                        [sys.executable, "-c", cancel_code],
+                        {},
+                        safe_repo.resolve(),
+                    ),
+                ),
+            ):
+                sig_thread.start()
+                captured_e = io.StringIO()
+                with redirect_stdout(captured_e):
+                    rc_e = self.mod.main(
+                        [
+                            "--config",
+                            str(cfg_path),
+                            "launch",
+                            "--repo",
+                            str(safe_repo),
+                            "--runner",
+                            "dsh_rev",
+                            "--prompt-file",
+                            str(prompt),
+                            "--out-file",
+                            str(out_e),
+                            "--timeout",
+                            "10",
+                            "--no-persist-dsh-sessions",
+                        ]
+                    )
+                sig_thread.join(timeout=2.0)
+            self.assertEqual(rc_e, 143)
+            data_e = json.loads(captured_e.getvalue())
+            self.assertEqual(data_e["status"], "CANCELLED")
+            self.assertTrue(data_e["cancelled"])
+            self.assertFalse(data_e["timed_out"])
+            self.assertFalse(data_e["report_delivered"])
+            self.assertTrue(data_e["repo_unchanged"])
+            self.assertFalse(out_e.exists())
+            self.assertIn(
+                "CANCELLED_PARTIAL",
+                Path(data_e["partial_stdout_path"]).read_text(encoding="utf-8"),
             )
 
 

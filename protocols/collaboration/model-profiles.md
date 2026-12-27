@@ -40,3 +40,13 @@ Route reasoning effort by **invariant density and integration blast radius** rat
 1. Start a newly bound runner in `worker.toml` with `counter_bias = ""` (empty) until an actual recurring bias appears across runs.
 2. When the same failure mode recurs in `relay-review`, `relay-council`, or `relay-dispatch`, add one matching 1-line `counter_bias` entry to `[runners.<id>]`.
 3. Drop any `counter_bias` line that stops preventing concrete defects on newer model releases (keep-or-cut ablation).
+
+## Per-Leaf Sizing & Timeout Heuristics (`retire-on-retest` Model-Era Guardrails)
+
+*(Per [orchestration-invariants.md](orchestration-invariants.md) §6, these numeric budgets are model-era guardrails calibrated from field completion distributions, not permanent invariants—re-test and recalibrate as runner latency and context limits evolve.)*
+
+| Workload & Runner Profile | Pilot Leaf Target | Centrality / Kernel Adjustment | Default Wrapper Timeout & Headroom |
+| :--- | :--- | :--- | :--- |
+| **Cold read-only review (`dsh_flash` / fast tier)** | `1,200–1,800` diff lines; reassess at `~2,000` lines | Compress invariant-dense core kernels to `~800–1,200` diff lines, or route upfront to a high-precision verifier | `600s` default (`>= 25%` deadline headroom; never slice by raw file count alone) |
+| **Cold high-precision review (`codex` flagship)** | Up to `~3,000` diff lines (bounded by read surface + test runtime) | Split cross-subsystem core refactors along call paths + add contract-only seam pass | `900s` default (`>= 25%` deadline headroom) |
+| **Bounded coding leaf (`codex` `max`/`xhigh`, worktree)** | `~50–150` line lower floor up to `~800–1,000` planned changed lines (including verification/test runtime) | Split leaves spanning multiple independent acceptance obligations or heavy test suites | `1,800s` (`max`/`xhigh`) / `900s` (other `codex`) / `600s` (`dsh`), targeting `>= 25%` headroom |

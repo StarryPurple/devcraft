@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from ._core import (
+    ALLOWED_ACCESS_MODES,
     ALLOWED_BASE_DIRS,
     ALLOWED_CONTRACT_KEYS,
     ALLOWED_PROFILE_KEYS,
@@ -44,6 +45,7 @@ from ._core import (
 __version__ = "0.2.0"
 
 __all__ = [
+    "ALLOWED_ACCESS_MODES",
     "ALLOWED_BASE_DIRS",
     "ALLOWED_CONTRACT_KEYS",
     "ALLOWED_PROFILE_KEYS",

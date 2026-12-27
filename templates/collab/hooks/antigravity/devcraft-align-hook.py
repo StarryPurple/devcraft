@@ -70,6 +70,7 @@ def _startup_anchor(today: date | None = None) -> str:
     return (
         "Follow devcraft posture: lead with the direct answer, separate executed facts from hypotheses, "
         "keep passing plumbing silent, surface decision seams and falsified hypotheses with bounds, "
+        "check the 5 parallel conditions before committing linear step lists or serial cross-repo batches, "
         f"ground technical design via web search {_freshness_clause(today)}, "
         "run cold heterogeneous `relay-council`/`relay-review` on high-impact architecture or protocol design, "
         "and keep repository hard contracts authoritative."
@@ -83,6 +84,7 @@ def _post_compact_anchor(today: date | None = None) -> str:
     return (
         "[devcraft compact re-anchor] Context was just compacted. Re-align with devcraft invariants: "
         "direct answer first, facts vs. hypotheses separated, exception-only reporting, "
+        "parallel-before-linear 5-condition check, "
         f"system-date-anchored web grounding {_freshness_clause(today)}, "
         "and cold heterogeneous review for high-impact design."
         f"{_perf_clause()}"

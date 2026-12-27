@@ -5,7 +5,8 @@ Every diagnostic emitted by `env-doctor` and `devcraft-env` reports only `resour
 | Code | Severity | Condition | Concrete remediation |
 | :--- | :--- | :--- | :--- |
 | `OK` | pass | Bound and verified against contract rules. | None. |
-| `OPTIONAL_MISSING` | pass | Optional resource is unbound or absent. | None unless needed for this run; bind with `env-bind` if required later. |
+| `OPTIONAL_MISSING` | pass | Unbound optional (`required = false`) resource; CLI `resolve` exits `3` with empty `stdout`. | None unless needed for this run; bind with `env-bind` if required later (bound optional paths that are missing fail `BE015`). |
+| `SKIPPED` | pass | Resource excluded by active `--group` filter. | None unless that workload group is required; pass `--group <name>` to include it. |
 | `BE001` | error | Missing or unsupported `schema_version`. | Set `schema_version = 1` in `.config/devcraft.toml` or the local profile. |
 | `BE002` | error | Invalid schema (unknown key, bad ID, duplicate `consumer_key`, absolute or `..` marker path). | Fix the reported field in `.config/devcraft.toml` `[env]` (via `env-evolve`) or local profile (via `env-bind`). |
 | `BE010` | error | Required resource has no binding in the active profile. | Run `env-bind` to bind the resource in the active profile. |
@@ -15,8 +16,8 @@ Every diagnostic emitted by `env-doctor` and `devcraft-env` reports only `resour
 | `BE014` | error | Bound `dotenv` key is absent or empty. | Populate the key in the bound dotenv file or switch strategy via `env-bind`. |
 | `BE015` | error | Bound `local-path` target does not exist. | Check mount availability, stage the asset via `env-bind`, or update the path. |
 | `BE016` | error | Bound `local-path` is a broken symlink. | Repair the symlink target or point the profile directly to the real mounted path. |
-| `BE017` | error | Target exists with wrong type or lacks read permission. | Point to the correct filesystem type or fix local read permissions. |
-| `BE018` | error | Declared directory `markers` entry is missing inside bound directory. | Verify the directory contains the expected asset layout or re-stage via `env-bind`. |
+| `BE017` | error | Target exists with wrong type, lacks read permission, or lacks `X_OK` when `verify_executable = true`. | Point to the correct filesystem type or fix local read/execute permissions. |
+| `BE018` | error | Declared directory `markers` entry is missing, unreadable, or escapes root (unless `allow_external_marker_symlinks = true`). | Verify the directory contains the expected asset layout or re-stage via `env-bind`. |
 | `BE019` | error | File SHA-256 digest does not match contract `sha256`. | Re-stage or replace the file so its raw-byte SHA-256 matches the contract pin. |
 | `BE020` | warning | Local profile contains a binding for a resource ID absent from `[env.resources]`. | Run `env-bind` to review and prune the stale binding. |
 | `BE021` | error | Reserved local file (`.devcraft/`, bound dotenv file, or workspace symlink) is tracked in Git or unignored. | Remove from index (`git rm --cached <path>`) and add to `.gitignore`; rotate secrets if committed. |

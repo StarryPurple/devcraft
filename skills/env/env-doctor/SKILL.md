@@ -29,7 +29,7 @@ Read [references/status-codes.md](references/status-codes.md) for the canonical 
 Execute the repository's headless doctor command:
 
 1. **Contract validation (`BE001`–`BE002`)**: verify `schema_version = 1`, allowed root and `[env]` keys, valid IDs, valid `type`, unique `consumer_key`s, and relative-only `markers`.
-2. **Profile & binding validation (`BE010`, `BE020`)**: report missing required bindings (`BE010`), optional missing resources (`OPTIONAL_MISSING`), and stale profile bindings absent from `[env.resources]` (`BE020`).
+2. **Profile & binding validation (`BE010`, `BE020`)**: report missing required bindings (`BE010`), optional unbound resources (`OPTIONAL_MISSING`), out-of-group resources (`SKIPPED` when `--group <name>` is active), and stale profile bindings absent from `[env.resources]` (`BE020`).
 3. **Per-strategy resolution (`BE011`–`BE019`)**: validate `ambient`, `dotenv`, and `local-path` bindings deterministically.
 4. **Git & symlink hygiene (`BE021`–`BE022`)**: confirm `.devcraft/` and every bound dotenv file are ignored (`git check-ignore`) and untracked (`git ls-files`) without flagging tracked templates like `.env.example`, and verify `symlink_path` containment.
 

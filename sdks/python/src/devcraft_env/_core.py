@@ -8,6 +8,7 @@ application code and headless pre-flight checks (local, SLURM, containers).
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ import stat
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+import time
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -53,17 +55,22 @@ ALLOWED_RESOURCE_KEYS = {
     "required",
     "sensitive",
     "role",
+    "access",
+    "groups",
     "consumer_key",
     "description",
     "markers",
+    "allow_external_marker_symlinks",
     "sha256",
     "verify_hash",
+    "verify_executable",
     "upstream",
     "revision",
     "symlink_path",
 }
 ALLOWED_RESOURCE_TYPES = {"string", "file", "directory"}
-ALLOWED_ROLES = {"secret", "env", "model", "dataset", "asset", "config"}
+ALLOWED_ROLES = {"secret", "env", "model", "dataset", "asset", "config", "runtime"}
+ALLOWED_ACCESS_MODES = {"read-only", "read-write"}
 ALLOWED_PROFILE_KEYS = {"schema_version", "base_dir", "bindings", "staging"}
 ALLOWED_BASE_DIRS = {"repo", "profile"}
 STRATEGY_KEYS = {
@@ -107,6 +114,10 @@ class ResourceSpec:
     upstream: str | None = None
     revision: str | None = None
     symlink_path: str | None = None
+    access: str | None = None
+    groups: tuple[str, ...] = ()
+    allow_external_marker_symlinks: bool = False
+    verify_executable: bool = False
 
 
 @dataclass(frozen=True)
@@ -335,7 +346,7 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
     seen_consumer_keys: set[str] = set()
 
     for res_id, entry in resources_raw.items():
-        if not isinstance(res_id, str) or not RESOURCE_ID_RE.match(res_id):
+        if not isinstance(res_id, str) or not RESOURCE_ID_RE.fullmatch(res_id):
             raise DevcraftEnvError("BE002", "invalid resource id in contract")
         if not isinstance(entry, dict):
             raise DevcraftEnvError(
@@ -367,9 +378,47 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
         ):
             raise DevcraftEnvError("BE002", f"invalid role on {res_id}", res_id)
 
+        access: str | None = None
+        if "access" in entry:
+            access_raw = entry["access"]
+            if res_type not in ("file", "directory"):
+                raise DevcraftEnvError(
+                    "BE002",
+                    f"access only allowed on file/directory resource {res_id}",
+                    res_id,
+                )
+            if (
+                not isinstance(access_raw, str)
+                or access_raw not in ALLOWED_ACCESS_MODES
+            ):
+                raise DevcraftEnvError("BE002", f"invalid access on {res_id}", res_id)
+            access = access_raw
+
+        groups: tuple[str, ...] = ()
+        if "groups" in entry:
+            groups_raw = entry["groups"]
+            if (
+                not isinstance(groups_raw, list)
+                or len(groups_raw) == 0
+                or not all(
+                    isinstance(g, str) and RESOURCE_ID_RE.fullmatch(g)
+                    for g in groups_raw
+                )
+            ):
+                raise DevcraftEnvError(
+                    "BE002",
+                    f"groups must be a non-empty list of valid group IDs on {res_id}",
+                    res_id,
+                )
+            if len(set(groups_raw)) != len(groups_raw):
+                raise DevcraftEnvError(
+                    "BE002", f"duplicate group id on {res_id}", res_id
+                )
+            groups = tuple(groups_raw)
+
         consumer_key = entry.get("consumer_key")
         if consumer_key is not None:
-            if not isinstance(consumer_key, str) or not DOTENV_KEY_RE.match(
+            if not isinstance(consumer_key, str) or not DOTENV_KEY_RE.fullmatch(
                 consumer_key
             ):
                 raise DevcraftEnvError(
@@ -408,6 +457,23 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
                 _validate_relative_subpath(m, "markers", res_id) for m in markers_raw
             )
 
+        allow_ext_markers = False
+        if "allow_external_marker_symlinks" in entry:
+            raw_ext = entry["allow_external_marker_symlinks"]
+            if not isinstance(raw_ext, bool):
+                raise DevcraftEnvError(
+                    "BE002",
+                    f"allow_external_marker_symlinks must be boolean on {res_id}",
+                    res_id,
+                )
+            if res_type != "directory" or not markers:
+                raise DevcraftEnvError(
+                    "BE002",
+                    f"allow_external_marker_symlinks requires directory resource with non-empty markers on {res_id}",
+                    res_id,
+                )
+            allow_ext_markers = raw_ext
+
         sha256 = entry.get("sha256")
         if sha256 is not None:
             if res_type != "file":
@@ -416,7 +482,7 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
                     f"sha256 only allowed on file resource {res_id}",
                     res_id,
                 )
-            if not isinstance(sha256, str) or not SHA256_RE.match(sha256):
+            if not isinstance(sha256, str) or not SHA256_RE.fullmatch(sha256):
                 raise DevcraftEnvError(
                     "BE002",
                     f"sha256 must be 64 lowercase hex chars on {res_id}",
@@ -432,6 +498,21 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
             raise DevcraftEnvError(
                 "BE002", f"verify_hash requires sha256 on {res_id}", res_id
             )
+
+        verify_executable = False
+        if "verify_executable" in entry:
+            raw_exec = entry["verify_executable"]
+            if not isinstance(raw_exec, bool):
+                raise DevcraftEnvError(
+                    "BE002", f"verify_executable must be boolean on {res_id}", res_id
+                )
+            if res_type != "file":
+                raise DevcraftEnvError(
+                    "BE002",
+                    f"verify_executable only allowed on file resource {res_id}",
+                    res_id,
+                )
+            verify_executable = raw_exec
 
         upstream = entry.get("upstream")
         if upstream is not None:
@@ -497,6 +578,10 @@ def load_contract(contract_path: Path, *, allow_missing_env: bool = False) -> Co
             upstream=upstream,
             revision=revision,
             symlink_path=symlink_path,
+            access=access,
+            groups=groups,
+            allow_external_marker_symlinks=allow_ext_markers,
+            verify_executable=verify_executable,
         )
 
     return Contract(
@@ -525,9 +610,10 @@ def resolve_profile_path(
 
     # Precedence 1: explicit arguments/flags before any environment variable.
     if profile_file is not None:
-        return profile_file
+        expanded = profile_file.expanduser()
+        return expanded if expanded.is_absolute() else (repo_root / expanded)
     if profile_name is not None:
-        if not PROFILE_NAME_RE.match(profile_name) or profile_name in (".", ".."):
+        if not PROFILE_NAME_RE.fullmatch(profile_name) or profile_name in (".", ".."):
             raise DevcraftEnvError("BE002", "invalid profile name")
         return repo_root / ".devcraft" / "profiles" / f"{profile_name}{ext}"
 
@@ -535,10 +621,11 @@ def resolve_profile_path(
     active_env = os.environ if env is None else env
     env_profile_file = active_env.get("DEVCRAFT_ENV_PROFILE_FILE")
     if env_profile_file:
-        return Path(env_profile_file)
+        expanded = Path(env_profile_file).expanduser()
+        return expanded if expanded.is_absolute() else (repo_root / expanded)
     env_profile_name = active_env.get("DEVCRAFT_ENV_PROFILE")
     if env_profile_name:
-        if not PROFILE_NAME_RE.match(env_profile_name) or env_profile_name in (
+        if not PROFILE_NAME_RE.fullmatch(env_profile_name) or env_profile_name in (
             ".",
             "..",
         ):
@@ -722,8 +809,10 @@ def _resolve_relative_path(raw: str, base_root: Path) -> Path:
     return base_root / expanded
 
 
-def _open_and_hash_regular_file(path: Path, compute_hash: bool) -> str | None:
-    """Open path once nonblocking, verify S_ISREG, and optionally compute SHA-256."""
+def _open_and_hash_regular_file(
+    path: Path, compute_hash: bool, *, check_executable: bool = False
+) -> str | None:
+    """Open path once nonblocking, verify S_ISREG, optional X_OK on same identity, and optional SHA-256."""
     flags = os.O_RDONLY
     if hasattr(os, "O_NONBLOCK"):
         flags |= os.O_NONBLOCK
@@ -736,6 +825,24 @@ def _open_and_hash_regular_file(path: Path, compute_hash: bool) -> str | None:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise DevcraftEnvError("BE017", "expected regular file at bound path")
+        if check_executable:
+            proc_fd = Path(f"/proc/self/fd/{fd}")
+            if proc_fd.exists():
+                if not os.access(proc_fd, os.X_OK):
+                    raise DevcraftEnvError("BE017", "bound file is not executable")
+            else:
+                try:
+                    path_st = os.stat(path)
+                except OSError as exc:
+                    raise DevcraftEnvError(
+                        "BE017", "bound file is not executable"
+                    ) from exc
+                if (path_st.st_dev, path_st.st_ino) != (st.st_dev, st.st_ino):
+                    raise DevcraftEnvError(
+                        "BE017", "bound file identity changed during verification"
+                    )
+                if not os.access(path, os.X_OK):
+                    raise DevcraftEnvError("BE017", "bound file is not executable")
         if not compute_hash:
             return None
         digest = hashlib.sha256()
@@ -816,41 +923,126 @@ def _resolved_rel_to_repo(path: Path, repo_root: Path) -> str | None:
         return None
 
 
-def _ensure_private_dir_chain(target_dir: Path, anchor: Path | None = None) -> None:
-    """Create/validate directory chain without following symlinks or permitting world-writable dirs."""
-    resolved_anchor = anchor.resolve() if anchor is not None else target_dir.anchor
-    base = Path(resolved_anchor)
-    try:
-        rel_parts = target_dir.relative_to(base).parts
-    except ValueError:
-        base = Path(target_dir.anchor)
-        rel_parts = (
-            target_dir.parts[1:] if target_dir.is_absolute() else target_dir.parts
+def _open_or_create_private_dir_fd(target_dir: Path, anchor: Path | None = None) -> int:
+    """Walk/create target_dir using pinned O_NOFOLLOW dirfds; chmod 0700 only newly created dirs."""
+    if ".." in target_dir.parts:
+        raise DevcraftEnvError(
+            "BE002", "profile directory must not contain parent traversal ('..')"
         )
+    o_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    o_nofollow_dir = o_dir | getattr(os, "O_NOFOLLOW", 0)
 
-    cur = base
-    for part in rel_parts:
-        cur = cur / part
+    if anchor is not None:
+        if ".." in anchor.parts:
+            raise DevcraftEnvError("BE002", "anchor must not contain parent traversal")
         try:
-            st = os.lstat(cur)
-        except FileNotFoundError:
-            cur.mkdir(mode=0o700)
-            if os.name == "posix":
-                os.chmod(cur, 0o700)
-            continue
+            anchor_st = os.lstat(anchor)
+        except OSError as exc:
+            raise DevcraftEnvError("BE002", "profile anchor does not exist") from exc
+        if stat.S_ISLNK(anchor_st.st_mode):
+            raise DevcraftEnvError(
+                "BE002", "refusing to traverse symlinked profile anchor"
+            )
+        if not stat.S_ISDIR(anchor_st.st_mode):
+            raise DevcraftEnvError("BE002", "profile anchor is not a directory")
+        if os.name == "posix" and (stat.S_IMODE(anchor_st.st_mode) & stat.S_IWOTH):
+            raise DevcraftEnvError("BE002", "profile anchor must not be world-writable")
 
-        if stat.S_ISLNK(st.st_mode):
+        abs_anchor = Path(os.path.abspath(str(anchor)))
+        abs_target = Path(os.path.abspath(str(target_dir)))
+        try:
+            rel_parts = abs_target.relative_to(abs_anchor).parts
+        except ValueError:
+            try:
+                rel_parts = abs_target.relative_to(anchor.resolve()).parts
+            except ValueError:
+                raise DevcraftEnvError(
+                    "BE002", "profile directory escapes explicit anchor"
+                ) from None
+        if any(p == ".." for p in rel_parts):
+            raise DevcraftEnvError("BE002", "profile directory escapes explicit anchor")
+        try:
+            cur_fd = os.open(anchor, o_nofollow_dir)
+        except OSError as exc:
+            raise DevcraftEnvError("BE002", "unsafe profile anchor") from exc
+        check_initial_world_writable = True
+    else:
+        abs_target = Path(os.path.abspath(str(target_dir)))
+        tmp_root = Path(os.path.realpath(tempfile.gettempdir()))
+        start_path = Path(abs_target.anchor or "/")
+        rel_parts = abs_target.parts[1:]
+        check_initial_world_writable = False
+        try:
+            rel_from_tmp = abs_target.relative_to(tmp_root).parts
+        except ValueError:
+            rel_from_tmp = None
+        if rel_from_tmp is not None:
+            start_path = tmp_root
+            rel_parts = rel_from_tmp
+            # Writing directly into /tmp (empty rel_parts) must still fail world-writable check.
+            check_initial_world_writable = len(rel_parts) == 0
+        try:
+            cur_fd = os.open(start_path, o_dir)
+        except OSError as exc:
             raise DevcraftEnvError(
-                "BE002", "refusing to traverse symlinked profile directory"
-            )
-        if not stat.S_ISDIR(st.st_mode):
-            raise DevcraftEnvError("BE002", "profile parent path is not a directory")
-        if os.name == "posix" and (stat.S_IMODE(st.st_mode) & stat.S_IWOTH):
-            raise DevcraftEnvError(
-                "BE002", "profile directory must not be world-writable"
-            )
-        if os.name == "posix":
-            os.chmod(cur, 0o700)
+                "BE002", "profile parent root does not exist"
+            ) from exc
+
+    try:
+        if check_initial_world_writable and os.name == "posix":
+            st0 = os.fstat(cur_fd)
+            if stat.S_IMODE(st0.st_mode) & stat.S_IWOTH:
+                raise DevcraftEnvError(
+                    "BE002", "profile directory must not be world-writable"
+                )
+        for part in rel_parts:
+            created = False
+            try:
+                next_fd = os.open(part, o_nofollow_dir, dir_fd=cur_fd)
+            except FileNotFoundError:
+                os.mkdir(part, 0o700, dir_fd=cur_fd)
+                next_fd = os.open(part, o_nofollow_dir, dir_fd=cur_fd)
+                created = True
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise DevcraftEnvError(
+                        "BE002", "refusing to traverse symlinked profile directory"
+                    ) from exc
+                if exc.errno == errno.ENOTDIR:
+                    raise DevcraftEnvError(
+                        "BE002", "profile parent path is not a directory"
+                    ) from exc
+                raise DevcraftEnvError("BE002", "unsafe profile directory") from exc
+
+            try:
+                st = os.fstat(next_fd)
+                if not stat.S_ISDIR(st.st_mode):
+                    raise DevcraftEnvError(
+                        "BE002", "profile parent path is not a directory"
+                    )
+                if created:
+                    if os.name == "posix":
+                        os.fchmod(next_fd, 0o700)
+                elif os.name == "posix" and (stat.S_IMODE(st.st_mode) & stat.S_IWOTH):
+                    raise DevcraftEnvError(
+                        "BE002", "profile directory must not be world-writable"
+                    )
+            except Exception:
+                os.close(next_fd)
+                raise
+
+            os.close(cur_fd)
+            cur_fd = next_fd
+        return cur_fd
+    except Exception:
+        os.close(cur_fd)
+        raise
+
+
+def _ensure_private_dir_chain(target_dir: Path, anchor: Path | None = None) -> None:
+    """Create missing directories with 0700 without following symlinks or mutating existing parents."""
+    fd = _open_or_create_private_dir_fd(target_dir, anchor=anchor)
+    os.close(fd)
 
 
 def write_profile_atomic(
@@ -860,45 +1052,93 @@ def write_profile_atomic(
     anchor: Path | None = None,
 ) -> None:
     """Write a local profile atomically with private non-symlinked directories and 0600 mode."""
+    if (
+        ".." in profile_path.parts
+        or not profile_path.name
+        or profile_path.name in (".", "..")
+    ):
+        raise DevcraftEnvError("BE002", "invalid profile target path")
     parent = profile_path.parent
-    _ensure_private_dir_chain(parent, anchor=anchor)
+    filename = profile_path.name
 
-    # Verify parent again without following symlinks.
-    if os.name == "posix" and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY"):
-        try:
-            dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        except OSError as exc:
-            raise DevcraftEnvError("BE002", "unsafe profile directory") from exc
-        try:
-            st = os.fstat(dir_fd)
-            if stat.S_IMODE(st.st_mode) & stat.S_IWOTH:
-                raise DevcraftEnvError(
-                    "BE002", "profile directory must not be world-writable"
-                )
-        finally:
-            os.close(dir_fd)
-
-    if profile_path.is_symlink():
-        raise DevcraftEnvError("BE002", "refusing to overwrite symlinked profile path")
-
-    fd, tmp_name = tempfile.mkstemp(prefix=".profile.", suffix=".tmp", dir=str(parent))
-    tmp_path = Path(tmp_name)
-    try:
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        _ensure_private_dir_chain(parent, anchor=anchor)
         if profile_path.is_symlink():
             raise DevcraftEnvError(
                 "BE002", "refusing to overwrite symlinked profile path"
             )
-        os.replace(tmp_path, profile_path)
-    except Exception:
-        if tmp_path.exists():
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=".profile.", suffix=".tmp", dir=str(parent)
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, profile_path)
+        except Exception:
             tmp_path.unlink(missing_ok=True)
-        raise
+            raise
+        return
+
+    dir_fd = _open_or_create_private_dir_fd(parent, anchor=anchor)
+    tmp_name: str | None = None
+    try:
+        try:
+            st_target = os.lstat(filename, dir_fd=dir_fd)
+            if stat.S_ISLNK(st_target.st_mode):
+                raise DevcraftEnvError(
+                    "BE002", "refusing to overwrite symlinked profile path"
+                )
+            if not stat.S_ISREG(st_target.st_mode):
+                raise DevcraftEnvError(
+                    "BE002", "refusing to overwrite non-regular profile path"
+                )
+        except FileNotFoundError:
+            pass
+
+        pid = os.getpid()
+        for attempt in range(32):
+            candidate = f".profile.{pid}.{time.monotonic_ns()}.{attempt}.tmp"
+            try:
+                tmp_fd = os.open(
+                    candidate,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=dir_fd,
+                )
+                tmp_name = candidate
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise DevcraftEnvError("BE002", "failed creating temporary profile file")
+
+        try:
+            os.fchmod(tmp_fd, 0o600)
+            with os.fdopen(tmp_fd, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                st_final = os.lstat(filename, dir_fd=dir_fd)
+                if stat.S_ISLNK(st_final.st_mode):
+                    raise DevcraftEnvError(
+                        "BE002", "refusing to overwrite symlinked profile path"
+                    )
+            except FileNotFoundError:
+                pass
+            os.replace(tmp_name, filename, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            tmp_name = None
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+    finally:
+        os.close(dir_fd)
 
 
 class Resolver:
@@ -939,14 +1179,24 @@ class Resolver:
         verify_hash: bool,
     ) -> tuple[Diagnostic, Path | None]:
         target = _resolve_relative_path(raw_path, base_root)
-        if target.is_symlink() and not target.exists():
+        try:
+            is_link = target.is_symlink()
+            target_exists = target.exists()
+        except OSError:
+            return (
+                Diagnostic(
+                    res_id, strategy, "BE017", "error", "bound path is not accessible"
+                ),
+                None,
+            )
+        if is_link and not target_exists:
             return (
                 Diagnostic(
                     res_id, strategy, "BE016", "error", "broken symlink at bound path"
                 ),
                 None,
             )
-        if not target.exists():
+        if not target_exists:
             if spec.required:
                 return (
                     Diagnostic(
@@ -968,7 +1218,11 @@ class Resolver:
         if spec.resource_type == "file":
             try:
                 need_hash = bool(spec.sha256 and (verify_hash or spec.verify_hash))
-                actual = _open_and_hash_regular_file(target, compute_hash=need_hash)
+                actual = _open_and_hash_regular_file(
+                    target,
+                    compute_hash=need_hash,
+                    check_executable=spec.verify_executable,
+                )
             except DevcraftEnvError as exc:
                 return Diagnostic(
                     res_id, strategy, exc.code, "error", exc.message
@@ -983,7 +1237,11 @@ class Resolver:
             return Diagnostic(res_id, strategy, "OK", "pass", "verified"), target
 
         # Directory resource validation.
-        if not target.is_dir():
+        try:
+            is_dir = target.is_dir()
+        except OSError:
+            is_dir = False
+        if not is_dir:
             return (
                 Diagnostic(
                     res_id,
@@ -1007,26 +1265,47 @@ class Resolver:
             )
 
         if spec.markers:
-            resolved_dir = target.resolve()
+            try:
+                resolved_dir = target.resolve()
+            except (OSError, RuntimeError):
+                return (
+                    Diagnostic(
+                        res_id,
+                        strategy,
+                        "BE017",
+                        "error",
+                        "failed resolving bound directory",
+                    ),
+                    None,
+                )
             missing_or_invalid: list[str] = []
             for marker in spec.markers:
                 marker_path = target / marker
                 try:
                     resolved_marker = marker_path.resolve(strict=True)
-                except OSError:
+                except (OSError, RuntimeError):
                     missing_or_invalid.append(marker)
                     continue
-                try:
-                    resolved_marker.relative_to(resolved_dir)
-                except ValueError:
-                    missing_or_invalid.append(marker)
-                    continue
+                if not spec.allow_external_marker_symlinks:
+                    try:
+                        resolved_marker.relative_to(resolved_dir)
+                    except ValueError:
+                        missing_or_invalid.append(marker)
+                        continue
                 try:
                     st = resolved_marker.stat()
                 except OSError:
                     missing_or_invalid.append(marker)
                     continue
-                if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+                if stat.S_ISREG(st.st_mode):
+                    if not os.access(resolved_marker, os.R_OK):
+                        missing_or_invalid.append(marker)
+                        continue
+                elif stat.S_ISDIR(st.st_mode):
+                    if not os.access(resolved_marker, os.R_OK | os.X_OK):
+                        missing_or_invalid.append(marker)
+                        continue
+                else:
                     missing_or_invalid.append(marker)
             if missing_or_invalid:
                 return (
@@ -1042,10 +1321,18 @@ class Resolver:
 
         return Diagnostic(res_id, strategy, "OK", "pass", "verified"), target
 
-    def _check_symlink_containment(self, diagnostics: list[Diagnostic]) -> None:
+    def _check_symlink_containment(
+        self,
+        diagnostics: list[Diagnostic],
+        *,
+        active_ids: Collection[str] | None = None,
+    ) -> None:
         """Check workspace symlink parent containment independently of Git availability."""
         resolved_root = self.repo_root.resolve()
+        active_set = set(active_ids) if active_ids is not None else None
         for res_id, spec in self.contract.resources.items():
+            if active_set is not None and res_id not in active_set:
+                continue
             if spec.symlink_path is None:
                 continue
             dest = self.repo_root / spec.symlink_path
@@ -1083,12 +1370,45 @@ class Resolver:
                     )
                     break
 
+    def _validate_groups(self, groups: Collection[str] | None) -> set[str] | None:
+        if groups is None:
+            return None
+        if isinstance(groups, (str, bytes)):
+            raise DevcraftEnvError("BE002", "groups must be a collection of group IDs")
+        selected: set[str] = set()
+        for raw in groups:
+            if not isinstance(raw, str) or not RESOURCE_ID_RE.fullmatch(raw):
+                raise DevcraftEnvError("BE002", "invalid group id")
+            selected.add(raw)
+        if not selected:
+            raise DevcraftEnvError("BE002", "groups filter must not be empty")
+        declared = {g for spec in self.contract.resources.values() for g in spec.groups}
+        unknown = selected - declared
+        if unknown:
+            raise DevcraftEnvError("BE002", "unknown resource group selection")
+        return selected
+
     def _evaluate(
         self,
         *,
+        resource_ids: Collection[str] | None = None,
+        groups: Collection[str] | None = None,
         verify_hash: bool = False,
         check_git: bool = True,
     ) -> tuple[DoctorReport, dict[str, str | Path]]:
+        selected_groups = self._validate_groups(groups)
+        target_ids: list[str]
+        single_subset = resource_ids is not None
+        if resource_ids is not None:
+            target_ids = []
+            for res_id in resource_ids:
+                if res_id not in self.contract.resources:
+                    raise DevcraftEnvError("BE002", "unknown resource id", res_id)
+                if res_id not in target_ids:
+                    target_ids.append(res_id)
+        else:
+            target_ids = list(self.contract.resources.keys())
+
         diagnostics: list[Diagnostic] = []
         resolved: dict[str, str | Path] = {}
         dotenv_cache: dict[Path, dict[str, str] | DevcraftEnvError] = {}
@@ -1102,7 +1422,27 @@ class Resolver:
             else self.repo_root
         )
 
-        for res_id, spec in self.contract.resources.items():
+        active_ids: list[str] = []
+        for res_id in target_ids:
+            spec = self.contract.resources[res_id]
+            if (
+                not single_subset
+                and selected_groups is not None
+                and spec.groups
+                and not (set(spec.groups) & selected_groups)
+            ):
+                diagnostics.append(
+                    Diagnostic(
+                        res_id,
+                        "group",
+                        "SKIPPED",
+                        "pass",
+                        "excluded by active group filter",
+                    )
+                )
+                continue
+            active_ids.append(res_id)
+
             binding = profile.bindings.get(res_id) if profile is not None else None
             if binding is None:
                 if spec.required:
@@ -1231,38 +1571,39 @@ class Resolver:
                 if path_val is not None:
                     resolved[res_id] = path_val
 
-        # Flag stale local bindings without deleting them.
-        if profile is not None:
-            for bound_id, binding in profile.bindings.items():
-                if bound_id not in self.contract.resources:
+        # Flag stale local bindings and check symlink/Git hygiene on full evaluations.
+        if not single_subset:
+            if profile is not None:
+                for bound_id, binding in profile.bindings.items():
+                    if bound_id not in self.contract.resources:
+                        diagnostics.append(
+                            Diagnostic(
+                                bound_id,
+                                binding.strategy,
+                                "BE020",
+                                "warning",
+                                "stale binding not declared in contract",
+                            )
+                        )
+
+            # Always verify workspace symlink containment for active resources even when --no-git is set.
+            self._check_symlink_containment(diagnostics, active_ids=active_ids)
+
+            # Git hygiene checks when requested and inside a Git worktree.
+            if check_git:
+                in_git = _is_git_worktree(self.repo_root)
+                if in_git is True:
+                    self._check_git_hygiene(profile, base_root, diagnostics)
+                elif in_git is None and (self.repo_root / ".git").exists():
                     diagnostics.append(
                         Diagnostic(
-                            bound_id,
-                            binding.strategy,
-                            "BE020",
+                            "_git_hygiene",
+                            "git",
+                            "BE021",
                             "warning",
-                            "stale binding not declared in contract",
+                            "git executable not found; pass --no-git in minimal containers",
                         )
                     )
-
-        # Always verify workspace symlink containment even when --no-git is set.
-        self._check_symlink_containment(diagnostics)
-
-        # Git hygiene checks when requested and inside a Git worktree.
-        if check_git:
-            in_git = _is_git_worktree(self.repo_root)
-            if in_git is True:
-                self._check_git_hygiene(profile, base_root, diagnostics)
-            elif in_git is None and (self.repo_root / ".git").exists():
-                diagnostics.append(
-                    Diagnostic(
-                        "_git_hygiene",
-                        "git",
-                        "BE021",
-                        "warning",
-                        "git executable not found; pass --no-git in minimal containers",
-                    )
-                )
 
         has_errors = any(d.severity == "error" for d in diagnostics)
         report = DoctorReport(
@@ -1365,9 +1706,15 @@ class Resolver:
                 )
 
     def doctor(
-        self, *, verify_hash: bool = False, check_git: bool = True
+        self,
+        *,
+        verify_hash: bool = False,
+        check_git: bool = True,
+        groups: Collection[str] | None = None,
     ) -> DoctorReport:
-        report, _ = self._evaluate(verify_hash=verify_hash, check_git=check_git)
+        report, _ = self._evaluate(
+            groups=groups, verify_hash=verify_hash, check_git=check_git
+        )
         return report
 
     def load_all(
@@ -1375,8 +1722,11 @@ class Resolver:
         *,
         verify_hash: bool = False,
         check_git: bool = False,
+        groups: Collection[str] | None = None,
     ) -> Mapping[str, str | Path]:
-        report, resolved = self._evaluate(verify_hash=verify_hash, check_git=check_git)
+        report, resolved = self._evaluate(
+            groups=groups, verify_hash=verify_hash, check_git=check_git
+        )
         if not report.ok:
             first = next(d for d in report.diagnostics if d.severity == "error")
             raise DevcraftEnvError(
@@ -1389,109 +1739,66 @@ class Resolver:
     def resolve(
         self, resource_id: str, *, verify_hash: bool = False
     ) -> str | Path | None:
-        """Evaluate and resolve a single declared resource without tripping on unrelated bindings.
+        """Evaluate and resolve a single declared resource via the unified evaluator.
 
-        Explicitly bound optional resources fail closed (e.g. BE015 for a missing path)
-        rather than silently collapsing a broken binding into None.
+        Ignores unrelated bindings while failing closed on invalid bindings for `resource_id`.
         """
-        if resource_id not in self.contract.resources:
-            raise DevcraftEnvError("BE002", "unknown resource id", resource_id)
-        spec = self.contract.resources[resource_id]
-
-        profile: Profile | None = None
-        if self.profile_path.exists():
-            profile = load_profile(self.profile_path)
-
-        binding = profile.bindings.get(resource_id) if profile is not None else None
-        if binding is None:
-            if spec.required:
-                raise DevcraftEnvError(
-                    "BE010", f"{resource_id}: missing local binding", resource_id
-                )
-            return None
-
-        base_root = self.repo_root
-        if profile is not None and profile.base_dir == "profile":
-            base_root = profile.source_path.parent
-
-        if binding.strategy == "local-path" and spec.resource_type == "string":
-            raise DevcraftEnvError(
-                "BE002",
-                f"{resource_id}: strategy local-path requires file or directory resource",
-                resource_id,
-            )
-
-        strict_spec = replace(spec, required=True)
-
-        if binding.strategy == "ambient":
-            assert binding.var is not None
-            val = self.env.get(binding.var)
-            if val is None or len(val) == 0:
-                raise DevcraftEnvError(
-                    "BE011",
-                    f"{resource_id}: ambient variable {binding.var} unset or empty",
-                    resource_id,
-                )
-            if spec.resource_type == "string":
-                return val
-            diag, path_val = self._validate_local_path(
-                resource_id, strict_spec, "ambient", val, base_root, verify_hash
-            )
-            if diag.severity == "error" or path_val is None:
-                raise DevcraftEnvError(
-                    diag.status, f"{resource_id}: {diag.detail}", resource_id
-                )
-            return path_val
-
-        if binding.strategy == "dotenv":
-            assert binding.file is not None and binding.key is not None
-            dotenv_path = _resolve_relative_path(binding.file, base_root)
-            if not dotenv_path.exists():
-                raise DevcraftEnvError(
-                    "BE012",
-                    f"{resource_id}: dotenv file missing: {dotenv_path.name}",
-                    resource_id,
-                )
-            parsed = parse_dotenv(dotenv_path)
-            val = parsed.get(binding.key)
-            if val is None or len(val) == 0:
-                raise DevcraftEnvError(
-                    "BE014",
-                    f"{resource_id}: dotenv key {binding.key} missing or empty",
-                    resource_id,
-                )
-            if spec.resource_type == "string":
-                return val
-            diag, path_val = self._validate_local_path(
-                resource_id, strict_spec, "dotenv", val, base_root, verify_hash
-            )
-            if diag.severity == "error" or path_val is None:
-                raise DevcraftEnvError(
-                    diag.status, f"{resource_id}: {diag.detail}", resource_id
-                )
-            return path_val
-
-        if binding.strategy == "local-path":
-            assert binding.path is not None
-            diag, path_val = self._validate_local_path(
-                resource_id,
-                strict_spec,
-                "local-path",
-                binding.path,
-                base_root,
-                verify_hash,
-            )
-            if diag.severity == "error" or path_val is None:
-                raise DevcraftEnvError(
-                    diag.status, f"{resource_id}: {diag.detail}", resource_id
-                )
-            return path_val
-
-        raise DevcraftEnvError(
-            "BE002",
-            f"{resource_id}: unsupported strategy {binding.strategy}",
-            resource_id,
+        report, resolved = self._evaluate(
+            resource_ids=(resource_id,),
+            verify_hash=verify_hash,
+            check_git=False,
         )
+        if not report.ok:
+            first = next(d for d in report.diagnostics if d.severity == "error")
+            raise DevcraftEnvError(
+                first.status,
+                f"{first.resource_id}: {first.detail}",
+                first.resource_id,
+            )
+        return resolved.get(resource_id)
+
+    def protected_read_only_roots(
+        self, *, groups: Collection[str] | None = None
+    ) -> tuple[Path, ...]:
+        """Return deduplicated absolute literal and canonical paths for bound read-only resources."""
+        selected_groups = self._validate_groups(groups)
+        ro_ids = [
+            res_id
+            for res_id, spec in self.contract.resources.items()
+            if spec.access == "read-only"
+            and spec.resource_type in ("file", "directory")
+            and (
+                selected_groups is None
+                or not spec.groups
+                or bool(set(spec.groups) & selected_groups)
+            )
+        ]
+        if not ro_ids:
+            return ()
+        report, resolved = self._evaluate(
+            resource_ids=ro_ids, verify_hash=False, check_git=False
+        )
+        if not report.ok:
+            first = next(d for d in report.diagnostics if d.severity == "error")
+            raise DevcraftEnvError(
+                first.status,
+                f"{first.resource_id}: {first.detail}",
+                first.resource_id,
+            )
+        roots: list[Path] = []
+        seen: set[str] = set()
+        for res_id in ro_ids:
+            val = resolved.get(res_id)
+            if not isinstance(val, Path):
+                continue
+            literal_path = val if val.is_absolute() else (self.repo_root / val)
+            canonical = literal_path.resolve()
+            for candidate in (literal_path, canonical):
+                key = str(candidate)
+                if key not in seen:
+                    seen.add(key)
+                    roots.append(candidate)
+        return tuple(roots)
 
     def get_string(self, resource_id: str) -> str | None:
         if resource_id not in self.contract.resources:
@@ -1541,7 +1848,9 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             profile_file=profile_file,
         )
         report = resolver.doctor(
-            verify_hash=args.verify_hash, check_git=not args.no_git
+            verify_hash=args.verify_hash,
+            check_git=not args.no_git,
+            groups=args.group,
         )
     except DevcraftEnvError as exc:
         if args.json:
@@ -1596,11 +1905,11 @@ def _cmd_resolve(args: argparse.Namespace) -> int:
             )
         val = resolver.resolve(args.resource_id, verify_hash=args.verify_hash)
         if val is None:
-            raise DevcraftEnvError(
-                "BE010",
-                f"{args.resource_id}: missing local binding",
-                args.resource_id,
+            print(
+                f"OPTIONAL_MISSING {args.resource_id}: optional resource not bound",
+                file=sys.stderr,
             )
+            return 3
     except DevcraftEnvError as exc:
         print(f"{exc.code} {exc.message}", file=sys.stderr)
         return 1
@@ -1652,6 +1961,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_doc.add_argument(
         "--no-git", action="store_true", help="Skip Git ignore/index hygiene checks"
+    )
+    p_doc.add_argument(
+        "--group",
+        action="append",
+        default=None,
+        help="Workload group filter (repeatable; evaluates globals plus selected groups)",
     )
     p_doc.add_argument(
         "--json", action="store_true", help="Emit status-only JSON report"

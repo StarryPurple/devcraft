@@ -786,5 +786,373 @@ class TestCoexistenceFixtures(unittest.TestCase):
             )
 
 
+class TestEnvFieldReportFixesAndExtensions(unittest.TestCase):
+    def test_bug1_cli_resolve_optional_missing_exit3_and_single_resolver_parity(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / ".config").mkdir(parents=True)
+            (repo / ".config" / "devcraft.toml").write_text(
+                "schema_version = 1\n\n"
+                "[env.resources.req_dir]\n"
+                'type = "directory"\n'
+                "required = true\n"
+                "sensitive = false\n\n"
+                "[env.resources.opt_dir]\n"
+                'type = "directory"\n'
+                "required = false\n"
+                "sensitive = false\n",
+                encoding="utf-8",
+            )
+            sdk_env = dict(os.environ)
+            sdk_src = str(Path(__file__).resolve().parents[1] / "src")
+            sdk_env["PYTHONPATH"] = sdk_src
+
+            # Unbound optional -> exit 3, empty stdout, OPTIONAL_MISSING on stderr.
+            p_opt = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "resolve",
+                    "opt_dir",
+                    "--repo-root",
+                    str(repo),
+                ],
+                env=sdk_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_opt.returncode, 3, msg=p_opt.stderr)
+            self.assertEqual(p_opt.stdout, "")
+            self.assertIn("OPTIONAL_MISSING", p_opt.stderr)
+
+            # Unbound required -> exit 1, empty stdout, BE010 on stderr.
+            p_req = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "resolve",
+                    "req_dir",
+                    "--repo-root",
+                    str(repo),
+                ],
+                env=sdk_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(p_req.returncode, 1)
+            self.assertEqual(p_req.stdout, "")
+            self.assertIn("BE010", p_req.stderr)
+
+    def test_bug2_relative_profile_file_anchors_to_repo_root_not_cwd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            other_cwd = tmp_path / "elsewhere"
+            other_cwd.mkdir()
+            (repo / ".config").mkdir(parents=True)
+            (repo / ".config" / "devcraft.toml").write_text(
+                "schema_version = 1\n\n"
+                "[env.resources.data]\n"
+                'type = "directory"\n'
+                "required = true\n"
+                "sensitive = false\n",
+                encoding="utf-8",
+            )
+            data_dir = repo / "local_data"
+            data_dir.mkdir()
+            rel_profile = Path(".devcraft/profiles/custom.toml")
+            devcraft_env.write_profile_atomic(
+                repo / rel_profile,
+                'schema_version = 1\n[bindings.data]\nstrategy = "local-path"\npath = "local_data"\n',
+                anchor=repo,
+            )
+
+            old_cwd = Path.cwd()
+            os.chdir(other_cwd)
+            self.addCleanup(os.chdir, old_cwd)
+
+            r1 = devcraft_env.Resolver(repo, profile_file=rel_profile)
+            self.assertEqual(r1.profile_path, repo.resolve() / rel_profile)
+            self.assertEqual(r1.get_path("data"), data_dir.resolve())
+
+            r2 = devcraft_env.Resolver(
+                repo, env={"DEVCRAFT_ENV_PROFILE_FILE": str(rel_profile)}
+            )
+            self.assertEqual(r2.profile_path, repo.resolve() / rel_profile)
+            self.assertEqual(r2.get_path("data"), data_dir.resolve())
+
+    def test_bug3_write_profile_atomic_preserves_existing_parent_modes(self) -> None:
+        if os.name != "posix":
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            shared_parent = tmp_path / "shared_parent"
+            shared_parent.mkdir(mode=0o755)
+            os.chmod(shared_parent, 0o755)
+            pre_devcraft = shared_parent / ".devcraft"
+            pre_devcraft.mkdir(mode=0o755)
+            os.chmod(pre_devcraft, 0o755)
+
+            prof = pre_devcraft / "profiles" / "default.toml"
+            devcraft_env.write_profile_atomic(
+                prof, "schema_version = 1\n[bindings]\n", anchor=shared_parent
+            )
+            # Pre-existing parents must keep 0755; newly created `profiles` gets 0700.
+            self.assertEqual(stat.S_IMODE(shared_parent.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(pre_devcraft.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(prof.parent.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(prof.stat().st_mode), 0o600)
+
+            # anchor=None also preserves existing parents while hardening newly created dirs.
+            alt_parent = tmp_path / "alt_parent"
+            alt_parent.mkdir(mode=0o755)
+            os.chmod(alt_parent, 0o755)
+            prof2 = alt_parent / "new_sub" / "p.toml"
+            devcraft_env.write_profile_atomic(
+                prof2, "schema_version = 1\n[bindings]\n", anchor=None
+            )
+            self.assertEqual(stat.S_IMODE(alt_parent.stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE(prof2.parent.stat().st_mode), 0o700)
+
+            # World-writable pre-existing parent is rejected with BE002 without chmod mutation.
+            ww_parent = tmp_path / "world_writable"
+            ww_parent.mkdir()
+            os.chmod(ww_parent, 0o777)
+            try:
+                with self.assertRaises(devcraft_env.DevcraftEnvError) as ctx:
+                    devcraft_env.write_profile_atomic(
+                        ww_parent / "sub" / "p.toml",
+                        "schema_version = 1\n",
+                        anchor=None,
+                    )
+                self.assertEqual(ctx.exception.code, "BE002")
+                self.assertEqual(stat.S_IMODE(ww_parent.stat().st_mode), 0o777)
+            finally:
+                os.chmod(ww_parent, 0o755)
+
+            # Explicit anchor escape (both outside path and `..` traversal) fails closed with BE002.
+            outside = tmp_path / "outside" / "p.toml"
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as esc_ctx:
+                devcraft_env.write_profile_atomic(
+                    outside, "schema_version = 1\n", anchor=shared_parent
+                )
+            self.assertEqual(esc_ctx.exception.code, "BE002")
+
+            dotdot_escape = shared_parent / ".." / "sibling_escape" / "p.toml"
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as dd_ctx:
+                devcraft_env.write_profile_atomic(
+                    dotdot_escape, "schema_version = 1\n", anchor=shared_parent
+                )
+            self.assertEqual(dd_ctx.exception.code, "BE002")
+            self.assertFalse((tmp_path / "sibling_escape").exists())
+
+            # Unanchored symlinked ancestor above an existing dir must also fail BE002.
+            real_box = tmp_path / "real_box"
+            (real_box / "existing_sub").mkdir(parents=True)
+            sym_box = tmp_path / "sym_box"
+            sym_box.symlink_to(real_box)
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as sym_anc_ctx:
+                devcraft_env.write_profile_atomic(
+                    sym_box / "existing_sub" / "new_leaf" / "p.toml",
+                    "schema_version = 1\n",
+                    anchor=None,
+                )
+            self.assertEqual(sym_anc_ctx.exception.code, "BE002")
+            self.assertFalse((real_box / "existing_sub" / "new_leaf").exists())
+
+    def test_gaps_1_to_4_executable_readonly_groups_and_external_markers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            (repo / ".config").mkdir(parents=True)
+
+            # Prepare executable + venv-style symlink, read-only stitched dataset, and non-exec file.
+            real_bin = tmp_path / "base_python"
+            real_bin.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+            real_bin.chmod(0o755)
+            venv_bin = tmp_path / "venv" / "bin" / "python"
+            venv_bin.parent.mkdir(parents=True)
+            venv_bin.symlink_to(real_bin)
+
+            non_exec = tmp_path / "plain.txt"
+            non_exec.write_text("not executable\n", encoding="utf-8")
+            non_exec.chmod(0o644)
+
+            external_mount = tmp_path / "mnt_hdd2" / "scene_a"
+            external_mount.mkdir(parents=True)
+            (external_mount / "meta.json").write_text("{}\n", encoding="utf-8")
+
+            logical_dataset = tmp_path / "logical_dataset"
+            logical_dataset.mkdir()
+            (logical_dataset / "scene_a").symlink_to(external_mount)
+            dataset_alias = tmp_path / "dataset_link"
+            dataset_alias.symlink_to(logical_dataset)
+
+            (repo / ".config" / "devcraft.toml").write_text(
+                "schema_version = 1\n\n"
+                "[env.resources.solver_py]\n"
+                'type = "file"\n'
+                'role = "runtime"\n'
+                "required = true\n"
+                "sensitive = false\n"
+                "verify_executable = true\n\n"
+                "[env.resources.sim_data]\n"
+                'type = "directory"\n'
+                'role = "dataset"\n'
+                'access = "read-only"\n'
+                'groups = ["real-eval"]\n'
+                "required = true\n"
+                "sensitive = false\n"
+                'markers = ["scene_a/meta.json"]\n'
+                "allow_external_marker_symlinks = true\n\n"
+                "[env.resources.cluster_cache]\n"
+                'type = "directory"\n'
+                'groups = ["cluster-only"]\n'
+                "required = false\n"
+                "sensitive = false\n",
+                encoding="utf-8",
+            )
+
+            missing_mount = tmp_path / "absent_cluster_mount"
+            devcraft_env.write_profile_atomic(
+                repo / ".devcraft" / "profiles" / "default.toml",
+                "schema_version = 1\n"
+                f'[bindings.solver_py]\nstrategy = "local-path"\npath = "{venv_bin.as_posix()}"\n'
+                f'[bindings.sim_data]\nstrategy = "local-path"\npath = "{dataset_alias.as_posix()}"\n'
+                f'[bindings.cluster_cache]\nstrategy = "local-path"\npath = "{missing_mount.as_posix()}"\n',
+                anchor=repo,
+            )
+
+            resolver = devcraft_env.Resolver(repo)
+
+            # Gap 1: executable passes X_OK and preserves venv symlink path without dereferencing.
+            resolved_py = resolver.get_path("solver_py")
+            self.assertEqual(resolved_py, venv_bin)
+            self.assertNotEqual(resolved_py, real_bin)
+
+            # Gap 3: `--group real-eval` evaluates global solver_py + sim_data and SKIPS absent cluster_cache!
+            rep_eval = resolver.doctor(groups=["real-eval"], check_git=False)
+            self.assertTrue(rep_eval.ok, msg=rep_eval.diagnostics)
+            statuses = {d.resource_id: d.status for d in rep_eval.diagnostics}
+            self.assertEqual(statuses["solver_py"], "OK")
+            self.assertEqual(statuses["sim_data"], "OK")
+            self.assertEqual(statuses["cluster_cache"], "SKIPPED")
+
+            # Unfiltered doctor() still fails closed with BE015 on bound missing cluster_cache.
+            rep_all = resolver.doctor(check_git=False)
+            self.assertFalse(rep_all.ok)
+            self.assertEqual(
+                {d.resource_id: d.status for d in rep_all.diagnostics}["cluster_cache"],
+                "BE015",
+            )
+
+            # Unknown, empty, string, or newline-terminated group filter raises redacted BE002.
+            secret_grp = "sk-secret-group-token-999"
+            for bad_grp in (
+                [],
+                ["no-such-group"],
+                [secret_grp],
+                ["real-eval\n"],
+                "real-eval",
+            ):
+                with self.assertRaises(devcraft_env.DevcraftEnvError) as g_ctx:
+                    resolver.doctor(groups=bad_grp, check_git=False)
+                self.assertEqual(g_ctx.exception.code, "BE002")
+                self.assertNotIn(secret_grp, g_ctx.exception.message)
+
+            # CLI `doctor --group` matches SDK doctor/load_all parity and redacts rejected tokens.
+            sdk_env = dict(
+                os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src")
+            )
+            cli_ok = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "doctor",
+                    "--repo-root",
+                    str(repo),
+                    "--group",
+                    "real-eval",
+                    "--no-git",
+                    "--json",
+                ],
+                env=sdk_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cli_ok.returncode, 0, msg=cli_ok.stderr)
+            self.assertTrue(json.loads(cli_ok.stdout)["ok"])
+            self.assertIn("sim_data", resolver.load_all(groups=["real-eval"]))
+            self.assertNotIn("cluster_cache", resolver.load_all(groups=["real-eval"]))
+
+            cli_bad_grp = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "devcraft_env",
+                    "doctor",
+                    "--repo-root",
+                    str(repo),
+                    "--group",
+                    secret_grp,
+                    "--no-git",
+                    "--json",
+                ],
+                env=sdk_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(cli_bad_grp.returncode, 1)
+            self.assertNotIn(secret_grp, cli_bad_grp.stdout)
+            self.assertNotIn(secret_grp, cli_bad_grp.stderr)
+
+            # Gap 2: protected_read_only_roots returns both literal symlink and canonical path.
+            ro_roots = resolver.protected_read_only_roots(groups=["real-eval"])
+            self.assertIn(dataset_alias, ro_roots)
+            self.assertIn(logical_dataset.resolve(), ro_roots)
+            self.assertEqual(
+                resolver.protected_read_only_roots(groups=["cluster-only"]), ()
+            )
+
+            # Gap 1 failure: non-executable file fails BE017.
+            devcraft_env.write_profile_atomic(
+                repo / ".devcraft" / "profiles" / "nonexec.toml",
+                "schema_version = 1\n"
+                f'[bindings.solver_py]\nstrategy = "local-path"\npath = "{non_exec.as_posix()}"\n',
+                anchor=repo,
+            )
+            r_nonexec = devcraft_env.Resolver(repo, profile_name="nonexec")
+            with self.assertRaises(devcraft_env.DevcraftEnvError) as nx_ctx:
+                r_nonexec.get_path("solver_py")
+            self.assertEqual(nx_ctx.exception.code, "BE017")
+
+            # Schema guards reject invalid combinations including misplaced false flags and newline IDs.
+            bad_contracts = [
+                'schema_version = 1\n[env.resources.s]\ntype = "string"\nrequired = true\nsensitive = false\nverify_executable = true\n',
+                'schema_version = 1\n[env.resources.s]\ntype = "string"\nrequired = true\nsensitive = false\nverify_executable = false\n',
+                'schema_version = 1\n[env.resources.s]\ntype = "string"\nrequired = true\nsensitive = false\naccess = "read-only"\n',
+                'schema_version = 1\n[env.resources.d]\ntype = "directory"\nrequired = true\nsensitive = false\nallow_external_marker_symlinks = true\n',
+                'schema_version = 1\n[env.resources.d]\ntype = "directory"\nrequired = true\nsensitive = false\nallow_external_marker_symlinks = false\n',
+                'schema_version = 1\n[env.resources.d]\ntype = "directory"\nrequired = true\nsensitive = false\ngroups = []\n',
+                'schema_version = 1\n[env.resources.d]\ntype = "directory"\nrequired = true\nsensitive = false\ngroups = ["a", "a"]\n',
+                'schema_version = 1\n[env.resources.d]\ntype = "directory"\nrequired = true\nsensitive = false\ngroups = ["a\\n"]\n',
+            ]
+            for raw_bad in bad_contracts:
+                bad_p = tmp_path / "bad.toml"
+                bad_p.write_text(raw_bad, encoding="utf-8")
+                with self.assertRaises(devcraft_env.DevcraftEnvError) as b_ctx:
+                    devcraft_env.load_contract(bad_p)
+                self.assertEqual(b_ctx.exception.code, "BE002", msg=raw_bad)
+
+
 if __name__ == "__main__":
     unittest.main()

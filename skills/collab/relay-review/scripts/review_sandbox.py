@@ -19,10 +19,13 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -55,6 +58,457 @@ ALLOWED_CODEX_READ_ONLY_FLAGS_NO_VAL = frozenset({"--ephemeral", "--json", "--se
 ALLOWED_CODEX_READ_ONLY_FLAGS_WITH_VAL = frozenset({"-s", "--sandbox"})
 DEFAULT_SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 CODEX_SHARED_WRITABLE_ROOTS = (Path("/tmp"), Path("/var/tmp"))
+DEFAULT_REVIEW_TIMEOUTS = {"dsh": 600, "codex": 900}
+PREFLIGHT_DIFF_BUDGETS = {"dsh": (1800, 2000), "codex": (2500, 3000)}
+EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def resolve_default_review_timeout(adapter_kind: str) -> int:
+    return DEFAULT_REVIEW_TIMEOUTS.get(adapter_kind, 600)
+
+
+def _inspect_file_lines_and_binary(path: Path) -> tuple[int, bool]:
+    """Return (line_count, is_binary) safely without following symlinks."""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return 0, False
+        raw = path.read_bytes()
+        if b"\x00" in raw[:8192]:
+            return 0, True
+        return len(raw.splitlines()), False
+    except OSError:
+        return 0, False
+
+
+def _parse_numstat_z(raw: bytes) -> tuple[set[str], int, int, int]:
+    """Parse `git diff --numstat -z -M` NUL records accurately including renames."""
+    tokens = raw.split(b"\x00")
+    touched: set[str] = set()
+    lines_added = 0
+    lines_deleted = 0
+    binary_files = 0
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if not entry:
+            continue
+        parts = entry.split(b"\t", 2)
+        if len(parts) != 3:
+            continue
+        add_b, del_b, path_b = parts
+        if path_b == b"":
+            # Rename record in -z mode: `add\tdel\t\0old_path\0new_path\0`
+            if i + 1 >= len(tokens):
+                break
+            _old_path = tokens[i].decode("utf-8", errors="surrogateescape")
+            new_path = tokens[i + 1].decode("utf-8", errors="surrogateescape")
+            i += 2
+            rel = new_path
+        else:
+            rel = path_b.decode("utf-8", errors="surrogateescape")
+        touched.add(rel)
+        if add_b == b"-" or del_b == b"-":
+            binary_files += 1
+        else:
+            try:
+                lines_added += int(add_b)
+                lines_deleted += int(del_b)
+            except ValueError:
+                pass
+    return touched, lines_added, lines_deleted, binary_files
+
+
+def estimate_review_scope(
+    repo: Path,
+    *,
+    base_ref: str | None = None,
+    paths: list[str] | None = None,
+    adapter_kind: str = "dsh",
+    verify_seconds: int = 0,
+) -> dict[str, Any]:
+    """Deterministically estimate diff volume, read surface, and headroom before launching a cold reviewer."""
+    if verify_seconds < 0:
+        raise ValueError("--verify-seconds must be >= 0")
+    repo_real = repo.resolve()
+    in_git = subprocess.run(
+        ["git", "-C", str(repo_real), "rev-parse", "--is-inside-work-tree"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if in_git.returncode != 0 or in_git.stdout.strip() != "true":
+        raise ValueError(f"preflight requires a Git worktree: {repo_real}")
+
+    if base_ref:
+        ref_check = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo_real),
+                "rev-parse",
+                "--verify",
+                f"{base_ref}^{{tree}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if ref_check.returncode != 0:
+            raise ValueError(f"invalid --base-ref {base_ref!r} in {repo_real}")
+        diff_base = base_ref
+    else:
+        has_head = (
+            subprocess.run(
+                ["git", "-C", str(repo_real), "rev-parse", "--verify", "HEAD"],
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        diff_base = "HEAD" if has_head else EMPTY_TREE_SHA
+
+    numstat_cmd = [
+        "git",
+        "-C",
+        str(repo_real),
+        "diff",
+        "--numstat",
+        "-z",
+        "-M",
+        diff_base,
+    ]
+    if paths:
+        numstat_cmd.append("--")
+        numstat_cmd.extend(paths)
+    proc = subprocess.run(numstat_cmd, capture_output=True, check=False)
+    if proc.returncode != 0:
+        err = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"git diff --numstat failed: {err}")
+
+    touched_files, lines_added, lines_deleted, binary_files = _parse_numstat_z(
+        proc.stdout
+    )
+
+    untracked_cmd = [
+        "git",
+        "-C",
+        str(repo_real),
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ]
+    if paths:
+        untracked_cmd.append("--")
+        untracked_cmd.extend(paths)
+    u_proc = subprocess.run(untracked_cmd, capture_output=True, check=False)
+    if u_proc.returncode != 0:
+        err = (u_proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"git ls-files failed: {err}")
+    if u_proc.stdout:
+        for raw_rel in u_proc.stdout.split(b"\x00"):
+            if not raw_rel:
+                continue
+            rel = raw_rel.decode("utf-8", errors="surrogateescape")
+            touched_files.add(rel)
+            u_lines, u_bin = _inspect_file_lines_and_binary(repo_real / rel)
+            if u_bin:
+                binary_files += 1
+            else:
+                lines_added += u_lines
+
+    diff_lines = lines_added + lines_deleted
+    read_surface_lines = sum(
+        _inspect_file_lines_and_binary(repo_real / rel)[0]
+        for rel in sorted(touched_files)
+    )
+
+    recommended_timeout_s = resolve_default_review_timeout(adapter_kind)
+    warn_cap, reassess_cap = PREFLIGHT_DIFF_BUDGETS.get(adapter_kind, (1800, 2000))
+    warnings: list[str] = []
+    if diff_lines > reassess_cap:
+        warnings.append(
+            f"diff_lines ({diff_lines}) exceeds {adapter_kind} reassessment threshold ({reassess_cap}); "
+            "partition along invariant clusters / call paths rather than raw file counts"
+        )
+    elif diff_lines > warn_cap:
+        warnings.append(
+            f"diff_lines ({diff_lines}) is near {adapter_kind} ceiling ({reassess_cap}); "
+            "compress invariant-dense core kernels to 800-1200 lines or route to a high-precision verifier"
+        )
+    if read_surface_lines > reassess_cap * 4:
+        warnings.append(
+            f"read_surface_lines ({read_surface_lines}) is high; keep Target Scope narrow to avoid timeout"
+        )
+    remaining_after_verify = recommended_timeout_s - verify_seconds
+    if verify_seconds > 0 and remaining_after_verify < int(
+        recommended_timeout_s * 0.25
+    ):
+        warnings.append(
+            f"verify_seconds ({verify_seconds}s) leaves <25% headroom within {recommended_timeout_s}s timeout; "
+            "narrow verification commands or raise --timeout"
+        )
+
+    return {
+        "repo": str(repo_real),
+        "adapter": adapter_kind,
+        "base_ref": diff_base,
+        "files_touched": len(touched_files),
+        "binary_files": binary_files,
+        "lines_added": lines_added,
+        "lines_deleted": lines_deleted,
+        "diff_lines": diff_lines,
+        "read_surface_lines": read_surface_lines,
+        "verify_seconds": verify_seconds,
+        "recommended_timeout_s": recommended_timeout_s,
+        "budget_warn_lines": warn_cap,
+        "budget_reassess_lines": reassess_cap,
+        "split_recommended": bool(warnings),
+        "warnings": warnings,
+    }
+
+
+def _read_tail_text(path: Path, max_chars: int) -> str:
+    try:
+        if not path.is_file():
+            return ""
+        text = path.read_text(encoding="utf-8", errors="replace")
+        return text[-max_chars:]
+    except OSError:
+        return ""
+
+
+def _open_excl_private(path: Path) -> Any:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
+    return os.fdopen(fd, "wb")
+
+
+def _publish_file_atomic(src_path: Path, dst_path: Path) -> int:
+    """Atomically publish regular file `src_path` to `dst_path` using pinned dirfd + O_CREAT|O_EXCL."""
+    if not src_path.is_file() or src_path.is_symlink():
+        raise OSError(f"staged output is not a regular file: {src_path}")
+    data = src_path.read_bytes()
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        if dst_path.is_symlink() or dst_path.is_dir():
+            raise OSError(f"refusing to overwrite unsafe destination: {dst_path}")
+        dst_path.write_bytes(data)
+        return len(data)
+
+    o_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | os.O_NOFOLLOW
+    dir_fd = os.open(dst_path.parent, o_dir)
+    tmp_name: str | None = None
+    try:
+        try:
+            st = os.lstat(dst_path.name, dir_fd=dir_fd)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                raise OSError(
+                    f"refusing to overwrite symlink or non-regular destination: {dst_path}"
+                )
+        except FileNotFoundError:
+            pass
+
+        pid = os.getpid()
+        for attempt in range(32):
+            candidate = f".devcraft_pub.{pid}.{time.monotonic_ns()}.{attempt}.tmp"
+            try:
+                tmp_fd = os.open(
+                    candidate,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                    0o600,
+                    dir_fd=dir_fd,
+                )
+                tmp_name = candidate
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise OSError(f"failed creating staging temp file in {dst_path.parent}")
+
+        try:
+            with os.fdopen(tmp_fd, "wb") as fh:
+                fh.write(data)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                st_final = os.lstat(dst_path.name, dir_fd=dir_fd)
+                if stat.S_ISLNK(st_final.st_mode) or not stat.S_ISREG(st_final.st_mode):
+                    raise OSError(
+                        f"refusing to overwrite symlink or non-regular destination: {dst_path}"
+                    )
+            except FileNotFoundError:
+                pass
+            os.replace(tmp_name, dst_path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            tmp_name = None
+            return len(data)
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name, dir_fd=dir_fd)
+                except OSError:
+                    pass
+    finally:
+        os.close(dir_fd)
+
+
+def _group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _terminate_process_group(proc: subprocess.Popen[Any], pgid: int) -> None:
+    """Terminate the entire child process group (even if leader exited), escalating to SIGKILL."""
+    if os.name == "posix":
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except OSError:
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                except OSError:
+                    pass
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if proc.poll() is not None and not _group_alive(pgid):
+                break
+            try:
+                proc.wait(timeout=0.05)
+            except subprocess.TimeoutExpired:
+                pass
+            if proc.poll() is not None and not _group_alive(pgid):
+                break
+
+        if proc.poll() is None or _group_alive(pgid):
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                if proc.poll() is None:
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+            kill_deadline = time.monotonic() + 2.0
+            while time.monotonic() < kill_deadline and _group_alive(pgid):
+                if proc.poll() is None:
+                    try:
+                        proc.wait(timeout=0.05)
+                    except subprocess.TimeoutExpired:
+                        pass
+                else:
+                    time.sleep(0.05)
+        if proc.poll() is None:
+            proc.wait()
+        return
+
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def _run_streaming_with_timeout(
+    exec_cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    timeout_s: int,
+    stdout_path: Path,
+    stderr_path: Path,
+) -> tuple[int | None, bool, bool, float]:
+    """Stream child stdout/stderr to private exclusive files, handling timeout and wrapper SIGTERM."""
+    start_ns = time.monotonic_ns()
+    cancelled = False
+    proc: subprocess.Popen[Any] | None = None
+    pgid: int | None = None
+    prev_sigterm: Any = None
+    prev_sigint: Any = None
+
+    def _on_cancel(_signum: int, _frame: Any) -> None:
+        nonlocal cancelled
+        cancelled = True
+        if pgid is not None and os.name == "posix":
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+            except OSError:
+                pass
+
+    with (
+        _open_excl_private(stdout_path) as out_fh,
+        _open_excl_private(stderr_path) as err_fh,
+    ):
+        try:
+            if hasattr(signal, "SIGTERM"):
+                prev_sigterm = signal.signal(signal.SIGTERM, _on_cancel)
+            if hasattr(signal, "SIGINT"):
+                prev_sigint = signal.signal(signal.SIGINT, _on_cancel)
+
+            proc = subprocess.Popen(
+                exec_cmd,
+                cwd=cwd,
+                env=env,
+                stdout=out_fh,
+                stderr=err_fh,
+                start_new_session=(os.name == "posix"),
+            )
+            pgid = proc.pid
+            deadline = time.monotonic() + timeout_s
+            while True:
+                if cancelled:
+                    _terminate_process_group(proc, pgid)
+                    elapsed_s = round(
+                        max(0.0, (time.monotonic_ns() - start_ns) / 1e9), 3
+                    )
+                    return None, False, True, elapsed_s
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    _terminate_process_group(proc, pgid)
+                    elapsed_s = round(
+                        max(0.0, (time.monotonic_ns() - start_ns) / 1e9), 3
+                    )
+                    return None, True, False, elapsed_s
+                try:
+                    rc = proc.wait(timeout=min(0.25, remaining))
+                    if cancelled:
+                        _terminate_process_group(proc, pgid)
+                        elapsed_s = round(
+                            max(0.0, (time.monotonic_ns() - start_ns) / 1e9), 3
+                        )
+                        return None, False, True, elapsed_s
+                    if os.name == "posix" and _group_alive(pgid):
+                        _terminate_process_group(proc, pgid)
+                    elapsed_s = round(
+                        max(0.0, (time.monotonic_ns() - start_ns) / 1e9), 3
+                    )
+                    return rc, False, False, elapsed_s
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if proc is not None and pgid is not None:
+                _terminate_process_group(proc, pgid)
+            raise
+        finally:
+            if prev_sigterm is not None:
+                signal.signal(signal.SIGTERM, prev_sigterm)
+            if prev_sigint is not None:
+                signal.signal(signal.SIGINT, prev_sigint)
 
 
 def default_worker_toml() -> Path:
@@ -976,10 +1430,52 @@ def cmd_launch(args: argparse.Namespace) -> int:
             scratch_real=scratch_real,
             git_real=git_real,
         )
+        partial_stdout_real = validate_out_file(
+            out_real.with_name(f"{out_real.name}.stdout.partial"),
+            repo_real=repo_real,
+            scratch_real=scratch_real,
+            git_real=git_real,
+        )
+        partial_stderr_real = validate_out_file(
+            out_real.with_name(f"{out_real.name}.stderr.partial"),
+            repo_real=repo_real,
+            scratch_real=scratch_real,
+            git_real=git_real,
+        )
+        partial_out_real = validate_out_file(
+            out_real.with_name(f"{out_real.name}.partial"),
+            repo_real=repo_real,
+            scratch_real=scratch_real,
+            git_real=git_real,
+        )
         raw_cmd = str(runner_cfg.get("command", "")).strip()
         target_cmd, _, _ = _unwrap_env_command(
             raw_cmd, list(runner_cfg.get("read_only_args", []))
         )
+        timeout_s = (
+            args.timeout
+            if args.timeout is not None
+            else resolve_default_review_timeout(target_cmd)
+        )
+        if timeout_s <= 0:
+            raise ValueError("--timeout must be a positive integer")
+        soft_deadline_s = (
+            args.soft_deadline
+            if args.soft_deadline is not None
+            else (int(timeout_s * 0.75) if timeout_s >= 30 else None)
+        )
+        if soft_deadline_s is not None and (
+            soft_deadline_s <= 0 or soft_deadline_s >= timeout_s
+        ):
+            raise ValueError("--soft-deadline must satisfy 0 < soft_deadline < timeout")
+        effective_prompt = prompt
+        if soft_deadline_s is not None and "[DEVCRAFT-DEADLINE]" not in prompt:
+            effective_prompt = (
+                f"{prompt.rstrip()}\n\n"
+                f"[DEVCRAFT-DEADLINE] Soft deadline: {soft_deadline_s}s "
+                f"(hard timeout: {timeout_s}s; >=25% headroom). "
+                "Emit verified findings and UNVERIFIED overflow before the soft deadline.\n"
+            )
         bwrap_bin = shutil.which("bwrap")
         planned_dsh_home = scratch_real / "dsh_home" if target_cmd == "dsh" else None
         # Pre-validate runner adapter & paths before mutating scratch or provisioning DSH_HOME.
@@ -988,7 +1484,7 @@ def cmd_launch(args: argparse.Namespace) -> int:
             runner_cfg,
             repo=repo_real,
             scratch=scratch_real,
-            prompt=prompt,
+            prompt=effective_prompt,
             out_file=out_real,
             git_common_dir=git_real,
             bwrap_bin=bwrap_bin,
@@ -1000,7 +1496,27 @@ def cmd_launch(args: argparse.Namespace) -> int:
         raise
 
     before = capture_repo_snapshot(repo_real)
+    staging_dir = Path(tempfile.mkdtemp(prefix="devcraft-review-stage-"))
+    if os.name == "posix":
+        os.chmod(staging_dir, 0o700)
+    staged_stdout = staging_dir / "stdout.log"
+    staged_stderr = staging_dir / "stderr.log"
+    staged_codex_out = staging_dir / "codex_out.md"
+
     report_delivered = False
+    timed_out = False
+    cancelled = False
+    elapsed_s = 0.0
+    rc: int | None = None
+    retained_partial_bytes = 0
+    saved_partial_stdout: str | None = None
+    saved_partial_stderr: str | None = None
+    saved_partial_out: str | None = None
+    salvage_error: str | None = None
+    stdout_tail = ""
+    stderr_tail = ""
+    adapter_kind = target_cmd
+    repo_unchanged = False
     try:
         scratch_real.mkdir(parents=True, exist_ok=True)
         ensure_scratch_layout(scratch_real)
@@ -1018,8 +1534,8 @@ def cmd_launch(args: argparse.Namespace) -> int:
             runner_cfg,
             repo=repo_real,
             scratch=scratch_real,
-            prompt=prompt,
-            out_file=out_real,
+            prompt=effective_prompt,
+            out_file=staged_codex_out if target_cmd == "codex" else out_real,
             git_common_dir=git_real,
             bwrap_bin=bwrap_bin,
             dsh_home=dsh_home,
@@ -1029,40 +1545,128 @@ def cmd_launch(args: argparse.Namespace) -> int:
         if adapter_kind == "codex":
             env.pop("DSH_PERMISSION_MODE", None)
         env.update(extra_env)
-        proc = subprocess.run(
+        if soft_deadline_s is not None:
+            env["DEVCRAFT_REVIEW_SOFT_DEADLINE_S"] = str(soft_deadline_s)
+            env["DEVCRAFT_REVIEW_DEADLINE_EPOCH"] = str(
+                int(time.time()) + soft_deadline_s
+            )
+
+        rc, timed_out, cancelled, elapsed_s = _run_streaming_with_timeout(
             exec_cmd,
             cwd=cwd,
             env=env,
-            capture_output=True,
-            text=True,
-            timeout=args.timeout,
-            check=False,
+            timeout_s=timeout_s,
+            stdout_path=staged_stdout,
+            stderr_path=staged_stderr,
         )
-        rc = proc.returncode
-        if adapter_kind == "dsh":
-            out_real.write_text(proc.stdout or "", encoding="utf-8")
-        report_delivered = out_real.is_file() and out_real.stat().st_size > 0
-        stdout_tail = (proc.stdout or "")[-800:]
-        stderr_tail = (proc.stderr or "")[-400:]
+        stdout_tail = _read_tail_text(staged_stdout, 800)
+        stderr_tail = _read_tail_text(staged_stderr, 400)
     finally:
         if owned_scratch and not args.keep_scratch:
             shutil.rmtree(scratch_real, ignore_errors=True)
 
     after = capture_repo_snapshot(repo_real)
     repo_unchanged = before == after
-    result = {
+
+    try:
+        candidate_report = staged_stdout if adapter_kind == "dsh" else staged_codex_out
+        if not timed_out and not cancelled and rc == 0 and repo_unchanged:
+            if (
+                candidate_report.is_file()
+                and not candidate_report.is_symlink()
+                and candidate_report.stat().st_size > 0
+            ):
+                try:
+                    _publish_file_atomic(candidate_report, out_real)
+                    report_delivered = True
+                except OSError as exc:
+                    salvage_error = f"failed publishing report: {exc}"
+        else:
+            # Never publish timed-out, cancelled, failed, or repo-drifted output to --out-file.
+            try:
+                if (
+                    adapter_kind == "codex"
+                    and staged_codex_out.is_file()
+                    and not staged_codex_out.is_symlink()
+                    and staged_codex_out.stat().st_size > 0
+                ):
+                    retained_partial_bytes += _publish_file_atomic(
+                        staged_codex_out, partial_out_real
+                    )
+                    saved_partial_out = str(partial_out_real)
+                if staged_stdout.is_file() and not staged_stdout.is_symlink():
+                    retained_partial_bytes += _publish_file_atomic(
+                        staged_stdout, partial_stdout_real
+                    )
+                    saved_partial_stdout = str(partial_stdout_real)
+                if (
+                    staged_stderr.is_file()
+                    and not staged_stderr.is_symlink()
+                    and staged_stderr.stat().st_size > 0
+                ):
+                    _publish_file_atomic(staged_stderr, partial_stderr_real)
+                    saved_partial_stderr = str(partial_stderr_real)
+            except OSError as exc:
+                salvage_error = f"failed writing segregated partial logs: {exc}"
+    finally:
+        shutil.rmtree(staging_dir, ignore_errors=True)
+
+    if timed_out:
+        status = "TIMEOUT"
+    elif cancelled:
+        status = "CANCELLED"
+    elif rc == 0 and repo_unchanged and report_delivered:
+        status = "OK"
+    else:
+        status = "ERROR"
+
+    result: dict[str, Any] = {
+        "status": status,
+        "timed_out": timed_out,
+        "cancelled": cancelled,
         "runner_id": runner_id,
         "adapter": adapter_kind,
         "mode": "REPO_RO+PRIVATE_SCRATCH",
+        "timeout_s": timeout_s,
+        "elapsed_s": elapsed_s,
         "returncode": rc,
         "out_file": str(out_real),
         "report_delivered": report_delivered,
         "repo_unchanged": repo_unchanged,
+        "partial_bytes": retained_partial_bytes,
+        "partial_stdout_path": saved_partial_stdout,
+        "partial_stderr_path": saved_partial_stderr,
+        "partial_out_file_path": saved_partial_out,
+        "salvage_error": salvage_error,
         "stdout_tail": stdout_tail,
         "stderr_tail": stderr_tail,
     }
     print(json.dumps(result, indent=2))
-    return 0 if (rc == 0 and repo_unchanged and report_delivered) else 1
+    if timed_out:
+        return 124
+    if cancelled:
+        return 143
+    return 0 if status == "OK" else 1
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    adapter_kind = args.adapter
+    if args.runner:
+        cfg = load_worker_config(Path(args.config))
+        _, runner_cfg = resolve_reviewer_runner(cfg, args.runner)
+        raw_cmd = str(runner_cfg.get("command", "")).strip()
+        adapter_kind, _, _ = _unwrap_env_command(
+            raw_cmd, list(runner_cfg.get("read_only_args", []))
+        )
+    report = estimate_review_scope(
+        Path(args.repo),
+        base_ref=args.base_ref,
+        paths=args.path or None,
+        adapter_kind=adapter_kind,
+        verify_seconds=args.verify_seconds,
+    )
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1117,8 +1721,50 @@ def build_parser() -> argparse.ArgumentParser:
         dest="persist_dsh_sessions",
         action="store_false",
     )
-    sp_launch.add_argument("--timeout", type=int, default=420)
+    sp_launch.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        help="Hard timeout in seconds (defaults by runner: dsh=600, codex=900)",
+    )
+    sp_launch.add_argument(
+        "--soft-deadline",
+        type=int,
+        default=None,
+        help="Optional inner soft-deadline seconds exported via DEVCRAFT_REVIEW_SOFT_DEADLINE_S",
+    )
     sp_launch.set_defaults(func=cmd_launch)
+
+    sp_pre = sub.add_parser(
+        "preflight",
+        help="Estimate diff volume and read surface against runner leaf-sizing budgets.",
+    )
+    sp_pre.add_argument("--repo", default=".", help="Target repository directory")
+    sp_pre.add_argument(
+        "--base-ref", default=None, help="Optional git base ref for diff estimation"
+    )
+    sp_pre.add_argument(
+        "--runner", default=None, help="Optional runner ID from worker.toml"
+    )
+    sp_pre.add_argument(
+        "--adapter",
+        choices=("dsh", "codex"),
+        default="dsh",
+        help="Adapter budget profile when --runner is omitted (default: dsh)",
+    )
+    sp_pre.add_argument(
+        "--path",
+        action="append",
+        default=[],
+        help="Optional relative path filter (repeatable)",
+    )
+    sp_pre.add_argument(
+        "--verify-seconds",
+        type=int,
+        default=0,
+        help="Optional expected verification/test runtime in seconds for combined headroom check",
+    )
+    sp_pre.set_defaults(func=cmd_preflight)
 
     return p
 

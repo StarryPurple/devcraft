@@ -36,12 +36,16 @@ Place `.config/devcraft.toml` inside `<repo>/.config/` (committed to Git). For n
 | `type` | Yes | string | One of `string`, `file`, `directory`. |
 | `required` | Yes | bool | `true` fails validation when unbound or missing; `false` distinguishes optional-missing (`OPTIONAL_MISSING`) from invalid (`BE0xx`). |
 | `sensitive` | Yes | bool | Marks secret-bearing resources. Values must never appear in stdout, stderr, exceptions, logs, or agent context. |
-| `role` | No | string | Descriptive metadata (`secret`, `env`, `model`, `dataset`, `asset`, `config`). |
-| `consumer_key` | No | string | Logical key exposed to project code (e.g., `OPENAI_API_KEY` or `BASE_MODEL_PATH`). Must be unique across resources when set. |
+| `role` | No | string | Descriptive metadata (`secret`, `env`, `model`, `dataset`, `asset`, `config`, `runtime`). |
+| `access` | No | string | Optional advisory access intent on `file` or `directory` resources (`read-only` or `read-write`). Consumed by `Resolver.protected_read_only_roots()` (advisory guard; does not prevent OS-level symlink TOCTOU races). |
+| `groups` | No | list of strings | Optional non-empty list of unique group IDs (`^[a-z][a-z0-9_-]{0,63}$`). Omitted means global (always active). Selecting `--group <name>` evaluates global resources plus resources matching any requested group; out-of-group resources are skipped (`SKIPPED`). |
+| `consumer_key` | No | string | Descriptive logical key exposed to project code (e.g., `OPENAI_API_KEY` or `BASE_MODEL_PATH`). Must be unique across resources when set; never acts as an implicit ambient override over explicit `local-path` or `dotenv` bindings. |
 | `description` | No | string | Short human summary of what the resource provides. |
 | `markers` | No | list of strings | Valid only when `type = "directory"`. Relative file or directory paths required inside the bound directory (`..` and absolute paths fail `BE002`). |
+| `allow_external_marker_symlinks` | No | bool | Defaults to `false`. Valid only on `type = "directory"` with non-empty `markers`. When `true`, markers may resolve via symlinks outside the bound directory root (still rejecting `..`/absolute marker strings and requiring readable regular file or directory targets; relaxes canonical containment for read-only stitched mount views—prefer separate resource entries when strict containment integrity is required). |
 | `sha256` | No | string | Valid only when `type = "file"`. 64 lowercase hex characters verified against raw file bytes when `--verify-hash` is enabled (or `verify_hash = true`). |
 | `verify_hash` | No | bool | Defaults to `false`. Valid only with `sha256` on `type = "file"`. |
+| `verify_executable` | No | bool | Defaults to `false`. Valid only on `type = "file"`. Verifies regular file readability plus `os.X_OK` (failing `BE017` when non-executable) while returning the literal bound path without dereferencing symlinks (preserving Python `.venv/bin/python` symlinks). |
 | `upstream` | No | string | Public, non-sensitive provenance URL or public identifier. Credentials-in-URLs (`user:pass@host`) fail `BE002`. |
 | `revision` | No | string | Optional public revision, tag, or commit pin for reproducibility. |
 | `symlink_path` | No | string | Opt-in relative workspace path for non-sensitive `file`/`directory` resources. Must stay inside repo root, be gitignored, and never target `.agents/notes/` or `.agents/records/` (`BE022`). |
@@ -54,9 +58,11 @@ Local profiles are strictly gitignored (`.devcraft/`). Because a shared `$HOME` 
 
 ### Profile selection precedence
 
-1. Explicit CLI flag (`--profile <name>` or `--profile-file <path>`) or explicit function argument (supplying both fails `BE002`).
-2. Environment variable `DEVCRAFT_ENV_PROFILE` (name matching `^[A-Za-z0-9._-]+$`) or `DEVCRAFT_ENV_PROFILE_FILE` (explicit path).
+1. Explicit CLI flag (`--profile <name>` or `--profile-file <path>`) or explicit function argument (supplying both fails `BE002`). Relative `profile_file` / `DEVCRAFT_ENV_PROFILE_FILE` values expand `~` and resolve against `repo_root` (never arbitrary `cwd`).
+2. Environment variable `DEVCRAFT_ENV_PROFILE` (name matching `^[A-Za-z0-9._-]+$`) or `DEVCRAFT_ENV_PROFILE_FILE` (explicit path; relative paths anchor to `repo_root`).
 3. Default profile name `default` (`.devcraft/profiles/default.toml`, or `.json` when `.config/devcraft.json` is used).
+
+Per-run overrides select a dedicated `--profile` / `--profile-file` (or an explicit `ambient` strategy profile) rather than letting `consumer_key` silently shadow `local-path` or `dotenv` bindings.
 
 ### Profile schema & binding strategies
 
@@ -69,20 +75,21 @@ Local profiles are strictly gitignored (`.devcraft/`). Because a shared `$HOME` 
 
 1. **`ambient`** (`string`, `file`, or `directory`): `strategy = "ambient"`, `var = "<ENV_VAR_NAME>"`. Fails `BE011` if unset or empty.
 2. **`dotenv`** (`string`, `file`, or `directory`): `strategy = "dotenv"`, `file = "<path>"`, `key = "<KEY_NAME>"`. Parsed strictly as static data (`LF`/`CRLF`, optional `export `, single/double quotes, no shell expansion; ambient env never shadows an explicit `dotenv` binding). Fails `BE012` (missing file), `BE013` (syntax error—line number only, zero line text), or `BE014` (missing/empty key).
-3. **`local-path`** (`file` or `directory`): `strategy = "local-path"`, `path = "<local-or-mount-path>"`. Expands `~` and resolves relative paths against `base_dir`. Broken symlinks fail `BE016`, missing paths fail `BE015`, wrong type/unreadable paths fail `BE017`, and missing directory `markers` fail `BE018`.
+3. **`local-path`** (`file` or `directory`): `strategy = "local-path"`, `path = "<local-or-mount-path>"`. Expands `~` and resolves relative paths against `base_dir` while preserving symlink paths verbatim (never dereferencing `.venv/bin/python` symlinks). Broken symlinks fail `BE016`, missing paths fail `BE015`, wrong type/unreadable/non-executable (`verify_executable = true`) paths fail `BE017`, and missing or escaped directory `markers` fail `BE018`.
 
-When `env-bind` writes a profile, it creates non-symlink `0700` parent directories and atomically replaces the `0600` target file via sibling temp file + `fsync`.
+When `env-bind` writes a profile, it creates only newly missing directories with `0700` (refusing symlinked or world-writable pre-existing ancestors without mutating existing parent permissions) and atomically replaces the `0600` target file via sibling temp file + `fsync`.
 
 ---
 
 ## SLURM, HPC, container parity & status codes
 
-Invoke `env-doctor` inside the actual workload allocation (`sbatch` / container entrypoint), passing `--repo-root` (or `DEVCRAFT_REPO_ROOT`) and `--profile` (or `DEVCRAFT_ENV_PROFILE`).
+Invoke `env-doctor` inside the actual workload allocation (`sbatch` / container entrypoint), passing `--repo-root` (or `DEVCRAFT_REPO_ROOT`), `--profile` (or `DEVCRAFT_ENV_PROFILE`), and optional repeatable `--group <name>` flags for workload-scoped checks. For CLI single-resource lookups (`devcraft-env resolve <id>`), resolved paths exit `0` with only `<path>\n` on `stdout`, unbound optional resources exit `3` with empty `stdout` and `OPTIONAL_MISSING <id>` on `stderr`, and schema/binding errors exit `1` with empty `stdout` and `BE0xx` on `stderr`.
 
 | Code | Severity | Meaning |
 | :--- | :--- | :--- |
 | `OK` | pass | Bound and all contract checks passed. |
-| `OPTIONAL_MISSING` | pass | Optional resource is unbound or absent; valid degraded state. |
+| `OPTIONAL_MISSING` | pass | Unbound optional (`required = false`) resource; valid degraded state (bound optional paths that are missing on disk still fail closed with `BE015` when in active scope). |
+| `SKIPPED` | pass | Resource excluded by active `--group` / `groups` filter; binding and path checks skipped for this run. |
 | `BE001` | error | Unsupported or missing `schema_version`. |
 | `BE002` | error | Malformed contract or profile schema (unknown key, invalid ID, duplicate `consumer_key`, invalid marker path). |
 | `BE010` | error | Required resource has no binding in the selected local profile. |
@@ -92,7 +99,7 @@ Invoke `env-doctor` inside the actual workload allocation (`sbatch` / container 
 | `BE014` | error | `dotenv` key is missing or empty. |
 | `BE015` | error | `local-path` target does not exist. |
 | `BE016` | error | `local-path` is a broken symlink. |
-| `BE017` | error | `local-path` exists with wrong filesystem type or is unreadable. |
+| `BE017` | error | `local-path` exists with wrong filesystem type, is unreadable, or lacks `X_OK` when `verify_executable = true`. |
 | `BE018` | error | Directory marker path missing or invalid inside bound directory. |
 | `BE019` | error | File SHA-256 digest mismatch against contract `sha256`. |
 | `BE020` | warning | Stale binding in local profile refers to a resource ID absent from `[env.resources]`. |
@@ -104,4 +111,4 @@ Invoke `env-doctor` inside the actual workload allocation (`sbatch` / container 
 2. **Secret non-leakage**: diagnostic output, structured reports, and exception messages never emit raw secret values or dotenv line text.
 3. **Fail-closed on unsupported features**: encountering an unsupported strategy or contract field fails explicitly (`BE002`).
 4. **Optional-missing vs. invalid-config**: an unbound `required = false` resource resolves to `OPTIONAL_MISSING`; a bound optional resource with a missing path or invalid config fails closed with `BE0xx`.
-5. **Explicit path base**: relative paths resolve against `repo` root or `profile` directory, never arbitrary `cwd`.
+5. **Explicit path base & symlink preservation**: relative contract/profile/binding paths resolve against `repo` root or `profile` directory, never arbitrary `cwd`, and resolved paths preserve literal symlink paths without dereferencing (preserving virtual-environment executable symlinks).

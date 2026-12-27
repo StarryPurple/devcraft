@@ -1860,6 +1860,281 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertFalse((wt_root / "should_not_exist").exists())
 
+    def test_relay_dispatch_preflight_dsh_outfile_and_timeout_audit(self) -> None:
+        import importlib.util
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+
+        dispatch_script = (
+            REPO_ROOT
+            / "skills"
+            / "collab"
+            / "relay-dispatch"
+            / "scripts"
+            / "dispatch_worker.py"
+        )
+        spec = importlib.util.spec_from_file_location(
+            "dispatch_worker", dispatch_script
+        )
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            _git(repo, "init", "-b", "main")
+            (repo / "leaf.py").write_text("x = 1\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "init")
+
+            wt_root = tmp_path / "worktrees"
+            cfg_file = tmp_path / "worker.toml"
+            cfg_file.write_text(
+                "schema_version = 1\n"
+                'status = "configured"\n\n'
+                "[human]\n"
+                'language = "en"\n\n'
+                "[human.autonomy]\n"
+                'code_edits = "auto"\n'
+                'destructive_or_git = "auto"\n\n'
+                "[runners.codex_max]\n"
+                'command = "codex"\n'
+                'model_family = "openai"\n'
+                'read_only_args = ["exec", "--ephemeral", "-s", "read-only", "-c", "model_reasoning_effort=\\"max\\""]\n\n'
+                "[runners.dsh_flash]\n"
+                'command = "env"\n'
+                'model_family = "deepseek"\n'
+                'read_only_args = ["DSH_PERMISSION_MODE=read-only", "dsh", "--profile", "headless"]\n\n'
+                "[roles]\n"
+                'preferred_workers = ["codex_max", "dsh_flash"]\n'
+                "max_parallel_workers = 4\n"
+                f'worktree_root = "{wt_root}"\n',
+                encoding="utf-8",
+            )
+
+            # 1. Preflight reports runner-calibrated defaults, planned-lines & verify-seconds warnings.
+            pf_buf = io.StringIO()
+            with redirect_stdout(pf_buf):
+                rc_pf = mod.main(
+                    [
+                        "--config",
+                        str(cfg_file),
+                        "preflight",
+                        "--repo",
+                        str(repo),
+                        "--allow",
+                        "leaf.py",
+                        "--runner",
+                        "codex_max",
+                        "--planned-lines",
+                        "1200",
+                        "--verify-seconds",
+                        "1500",
+                    ]
+                )
+            self.assertEqual(rc_pf, 0)
+            pf_data = json.loads(pf_buf.getvalue())
+            self.assertEqual(pf_data["recommended_timeout_s"], 1800)
+            self.assertTrue(pf_data["split_recommended"])
+            self.assertTrue(
+                any("verify_seconds" in w for w in pf_data["warnings"]),
+                msg=pf_data["warnings"],
+            )
+
+            # Invalid --out-file inside planned worktree aborts BEFORE creating worktree.
+            bad_out_res = mod.main(
+                [
+                    "--config",
+                    str(cfg_file),
+                    "run",
+                    "--create-worktree",
+                    "wt_no_orphan",
+                    "--repo",
+                    str(repo),
+                    "--runner",
+                    "dsh_flash",
+                    "--prompt-file",
+                    str(cfg_file),
+                    "--allow",
+                    "leaf.py",
+                    "--out-file",
+                    str(wt_root / "wt_no_orphan" / "inside.txt"),
+                ]
+            )
+            self.assertEqual(bad_out_res, 2)
+            self.assertFalse((wt_root / "wt_no_orphan").exists())
+
+            # Prepare detached worktree once for normal dsh --out-file + timeout audit tests.
+            prep_buf = io.StringIO()
+            with redirect_stdout(prep_buf):
+                rc_prep = mod.main(
+                    [
+                        "--config",
+                        str(cfg_file),
+                        "prepare",
+                        "--repo",
+                        str(repo),
+                        "--name",
+                        "wt_timeout",
+                        "--allow",
+                        "leaf.py",
+                    ]
+                )
+            self.assertEqual(rc_prep, 0)
+            wt_path = Path(json.loads(prep_buf.getvalue())["worktree"])
+            prompt_file = tmp_path / "prompt.txt"
+            prompt_file.write_text("update leaf.py\n", encoding="utf-8")
+
+            # 2. Normal dsh run writes full stdout to --out-file.
+            dsh_out = tmp_path / "dsh_report.txt"
+            ok_cmd = [
+                sys.executable,
+                "-c",
+                (
+                    "from pathlib import Path; "
+                    "Path('leaf.py').write_text('x = 2\\n'); "
+                    "print('STATUS: OK\\nFULL_DSH_OUTPUT')"
+                ),
+            ]
+            with mock.patch.object(
+                mod,
+                "build_trusted_write_adapter",
+                return_value=("dsh", ok_cmd, {}),
+            ):
+                ok_buf = io.StringIO()
+                with redirect_stdout(ok_buf):
+                    rc_ok = mod.main(
+                        [
+                            "--config",
+                            str(cfg_file),
+                            "run",
+                            "--worktree",
+                            str(wt_path),
+                            "--runner",
+                            "dsh_flash",
+                            "--prompt-file",
+                            str(prompt_file),
+                            "--allow",
+                            "leaf.py",
+                            "--out-file",
+                            str(dsh_out),
+                            "--no-isolate-dsh-home",
+                        ]
+                    )
+            self.assertEqual(rc_ok, 0)
+            ok_data = json.loads(ok_buf.getvalue())
+            self.assertEqual(ok_data["status"], "OK")
+            self.assertFalse(ok_data["timed_out"])
+            self.assertIn("FULL_DSH_OUTPUT", dsh_out.read_text(encoding="utf-8"))
+
+            # 3. Timed-out worker edits allowlisted file + spawns grandchild -> exit 124,
+            #    audit_worktree runs, patch exported, partial stdout segregated, grandchild killed.
+            to_out = tmp_path / "timed_out_report.txt"
+            patch_out = tmp_path / "timeout.patch"
+            gc_pid_file = tmp_path / "gc_dispatch.pid"
+            timeout_cmd = [
+                sys.executable,
+                "-c",
+                (
+                    "import subprocess, sys, time; from pathlib import Path; "
+                    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+                    f"Path({str(gc_pid_file)!r}).write_text(str(p.pid)); "
+                    "Path('leaf.py').write_text('x = 99\\n'); "
+                    "sys.stdout.write('PARTIAL_WORKER_LOG\\n'); sys.stdout.flush(); "
+                    "time.sleep(10)"
+                ),
+            ]
+            with mock.patch.object(
+                mod,
+                "build_trusted_write_adapter",
+                return_value=("dsh", timeout_cmd, {}),
+            ):
+                to_buf = io.StringIO()
+                with redirect_stdout(to_buf):
+                    rc_to = mod.main(
+                        [
+                            "--config",
+                            str(cfg_file),
+                            "run",
+                            "--worktree",
+                            str(wt_path),
+                            "--runner",
+                            "dsh_flash",
+                            "--prompt-file",
+                            str(prompt_file),
+                            "--allow",
+                            "leaf.py",
+                            "--out-file",
+                            str(to_out),
+                            "--patch-out",
+                            str(patch_out),
+                            "--timeout",
+                            "1",
+                            "--no-isolate-dsh-home",
+                        ]
+                    )
+            self.assertEqual(rc_to, 124)
+            to_data = json.loads(to_buf.getvalue())
+            self.assertEqual(to_data["status"], "TIMEOUT")
+            self.assertTrue(to_data["timed_out"])
+            self.assertFalse(to_data["report_delivered"])
+            self.assertGreater(to_data["retained_partial_bytes"], 0)
+            self.assertTrue(to_data["audit"]["clean"])
+            self.assertIn("leaf.py", to_data["audit"]["touched_files"])
+            self.assertTrue(patch_out.is_file())
+            self.assertIn("x = 99", patch_out.read_text(encoding="utf-8"))
+            self.assertFalse(to_out.exists())
+            partial_p = Path(to_data["partial_out_path"])
+            self.assertIn("PARTIAL_WORKER_LOG", partial_p.read_text(encoding="utf-8"))
+            if os.name == "posix" and gc_pid_file.exists():
+                gc_pid = int(gc_pid_file.read_text(encoding="utf-8").strip())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(gc_pid, 0)
+
+            # 4. Non-zero worker exit must NOT publish --out-file; saves segregated .partial.
+            err_out = tmp_path / "err_report.txt"
+            with mock.patch.object(
+                mod,
+                "build_trusted_write_adapter",
+                return_value=(
+                    "dsh",
+                    [sys.executable, "-c", "print('FAILED_RUN'); raise SystemExit(1)"],
+                    {},
+                ),
+            ):
+                err_buf = io.StringIO()
+                with redirect_stdout(err_buf):
+                    rc_err = mod.main(
+                        [
+                            "--config",
+                            str(cfg_file),
+                            "run",
+                            "--worktree",
+                            str(wt_path),
+                            "--runner",
+                            "dsh_flash",
+                            "--prompt-file",
+                            str(prompt_file),
+                            "--allow",
+                            "leaf.py",
+                            "--out-file",
+                            str(err_out),
+                            "--no-isolate-dsh-home",
+                        ]
+                    )
+            self.assertEqual(rc_err, 1)
+            err_data = json.loads(err_buf.getvalue())
+            self.assertEqual(err_data["status"], "ERROR")
+            self.assertFalse(err_data["report_delivered"])
+            self.assertFalse(err_out.exists())
+            self.assertIn(
+                "FAILED_RUN",
+                Path(err_data["partial_out_path"]).read_text(encoding="utf-8"),
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
