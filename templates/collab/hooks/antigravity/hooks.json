@@ -1,0 +1,11 @@
+{
+  "devcraft-align-reanchor": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "DEVCRAFT_ALIGN_PERF=1 python3 ./devcraft-align-hook.py",
+        "timeout": 5
+      }
+    ]
+  }
+}

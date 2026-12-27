@@ -1,0 +1,16 @@
+{
+  "description": "Advisory devcraft efficiency reminder on Codex CLI SessionStart (manually merge into ~/.codex/hooks.json and trust via /hooks)",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '%s\\n' '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"For compute-, batch-, I/O-, or GPU-heavy scripts (>15s), apply codebase-perf: probe free resources, diagnose the primary bottleneck before coding, prefer vectorization/batching/bounded concurrency (cap OMP_NUM_THREADS), and verify representative runs with $DEVCRAFT_HOME/skills/codebase/codebase-perf/scripts/perf_run.py. Keep trivial scripts simple.\"}}'",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+# Benchmark & Resource Contract (`{{PROJECT_NAME}}`)
+
+Copy or link this contract from your repository's root `AGENTS.md` (or `docs/architecture.md`) when compute, batch processing, I/O, or GPU throughput matters. Concrete contracts override generic prose (`$DEVCRAFT_HOME/protocols/collaboration/orchestration-invariants.md`).
+
+## Target Hardware Profile
+
+- **CPU / RAM**: `{{CPU_CORES}}` cores, `{{RAM_GB}}` GB RAM, `/dev/shm` `{{SHM_GB}}` GB
+- **Accelerator**: `{{GPU_MODEL_AND_COUNT}}` (`{{VRAM_GB}}` GB VRAM each, CUDA `{{CUDA_VERSION}}`) — or `CPU-only`
+- **Shared-host rule**: probe free CPU/RAM/GPU (`nproc`, `free -h`, `nvidia-smi`) before heavy runs; never disturb existing processes or claim unowned devices.
+
+## Representative Benchmark Command
+
+Use a deterministic, fixed-input workload representative of production/experiment bottlenecks (long enough to cross steady-state warmup, short enough for rapid iteration):
+
+```sh
+PERF_RUN="${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/skills/codebase/codebase-perf/scripts/perf_run.py"
+python3 "$PERF_RUN" --label candidate --items {{SAMPLE_ITEM_COUNT}} -- {{BENCHMARK_COMMAND}}
+```
+
+## Acceptance & Resource Ceilings
+
+| Dimension | Baseline / Target | Verification Rule |
+| :--- | :--- | :--- |
+| **Correctness parity** | `{{TOLERANCE_OR_TEST_CMD}}` | Must pass before accepting any speedup |
+| **Wall-clock / throughput** | `{{TARGET_ITEMS_PER_SEC_OR_MAX_SEC}}` | Primary optimization metric on identical representative inputs |
+| **Peak RAM / VRAM** | `<= {{MAX_RAM_GB}} GB` RAM, `<= {{MAX_VRAM_GB}} GB` VRAM | Leave safe OOM headroom; avoid silent swap or fragmentation |
+| **Thread / concurrency cap** | `OMP_NUM_THREADS={{OMP_THREADS}}`, max workers `<= {{MAX_WORKERS}}` | Prevent nested-parallelism CPU oversubscription |
+| **GPU activity (diagnostic)** | Steady-state compute phase `{{GPU_DIAGNOSTIC_NOTE}}` | Treat `nvidia-smi` `utilization.gpu` as device-wide diagnostic only; profile stalls with `torch.profiler` or `nsys` when below expectation |
+
+## Simplicity Exit Clause
+
+Skip micro-optimization for trivial one-off scripts (`< 15s` wall-clock, non-batch, non-GPU). When representative measurements show that a simpler or serial implementation is faster (or within noise), keep the simpler implementation.

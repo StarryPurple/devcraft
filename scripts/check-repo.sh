@@ -48,6 +48,8 @@ export DEVCRAFT_PYTHON="$PYTHON_BIN"
 RUFF_TARGETS=(
   sdks/python
   templates/env/minimal-resolver-example.py
+  templates/collab/hooks/antigravity
+  skills/codebase/codebase-perf/scripts
   skills/collab/devcraft-worker-bind/scripts
   skills/collab/relay-dispatch/scripts
   skills/collab/relay-review/scripts

@@ -22,7 +22,7 @@
 
 ## Scoped sibling detection
 
-- Only `*-init` / `doc-bootstrap` skills check for sibling pillars once during onboarding; steady-state skills (`doc-garden`, `doc-verify`, `codebase-review`, `codebase-gc`, `env-bind`, `env-doctor`, `env-evolve`, `service-harness`, `dialog-*`, `relay-*`, `presentation-standard`, `lit-scout`) never emit cross-pillar suggestions.
+- Only `*-init` / `doc-bootstrap` skills check for sibling pillars once during onboarding; steady-state skills (`doc-garden`, `doc-verify`, `codebase-review`, `codebase-perf`, `codebase-gc`, `env-bind`, `env-doctor`, `env-evolve`, `service-harness`, `dialog-*`, `relay-*`, `presentation-standard`, `lit-scout`) never emit cross-pillar suggestions.
 - Detect `docs` from `[docs]` in `.config/devcraft.toml` or `docs/AGENTS.md`; detect `codebase` from native formatter/linter/hook setup or `codebase-review` triggers; detect `env` from `[env]` in `.config/devcraft.toml`.
 
 ## Verification matrix

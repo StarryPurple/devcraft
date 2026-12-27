@@ -11,6 +11,8 @@ Output Language: <EXPLICIT_OR_REPO_PRIMARY_OR_EN> (observable output only; keep 
 
 Objective & Spec:
 <EXACT_BEHAVIOR_AND_SIGNATURE_CONTRACT>
+# Optional (only for compute-, batch-, I/O-, or GPU-heavy leaves—relay workers ignore foreground managed blocks and isolated DSH_HOME omits ~/.dsh/AGENTS.md):
+# Performance & Resource Bounds: <representative input, correctness tolerance, target throughput/latency, RAM/VRAM & thread-cap limits; keep simpler code if measurements favor it>
 
 Mainline Wiring Checklist (complete every applicable, authorized item before `STATUS: OK`; emit `STATUS: BLOCKED` immediately on allowlist/permission barriers or unresolvable ambiguities):
 1. <implement core change inside allowlist>
@@ -29,6 +31,8 @@ Non-Goals:
 
 Verification (must execute against trusted checker/test revision and report exact exit codes; report `UNVERIFIED` / `NONE` only if blocked before running):
 <EXACT_TEST_AND_LINT_COMMANDS>
+# Optional measured run for heavy workloads:
+# python3 "${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}/skills/codebase/codebase-perf/scripts/perf_run.py" --label candidate -- <REPRESENTATIVE_BENCH_CMD>
 
 Counter-Bias:
 <RUNNER_COUNTER_BIAS_FROM_WORKER_TOML_OR_NONE>

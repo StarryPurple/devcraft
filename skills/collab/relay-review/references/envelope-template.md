@@ -19,7 +19,7 @@ Non-Goals:
 
 Review Order:
 1. Stage 1 — Spec & Policy Compliance: check Target Scope against Objective & Spec and Policy Ref AGENTS.md.
-2. Stage 2 — Invariants, Architecture & Anti-Slop: check correctness, edge cases, boundary leaks, root-cause purity, and test verification evidence.
+2. Stage 2 — Invariants, Architecture & Anti-Slop: check correctness, edge cases, credible adjacent boundary/failure modes under explicit contracts, boundary leaks, root-cause purity, confirmed defect-class siblings (1-hop across authorized direct callers/same-pattern siblings within budget; rank in-scope hits and log out-of-scope hits as follow-up notes without widening scope; note wider unchecked surfaces under `UNVERIFIED`), and test verification evidence.
 
 Verification (permitted commands from Policy Ref; under REPO_RO + PRIVATE_SCRATCH, execute tests/PoCs via `review_sandbox.py exec` with repo read-only and private scratch):
 <EXACT_CHECK_COMMANDS_OR_NONE>

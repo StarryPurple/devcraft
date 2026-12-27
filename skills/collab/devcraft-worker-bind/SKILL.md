@@ -12,7 +12,7 @@ Calibrate personal **Human ↔ Agent** preferences and **Agent ↔ Agent** runne
 
 - Shared protocols and templates live under `${DEVCRAFT_HOME:-$HOME/.local/share/devcraft}` (`$DEVCRAFT_HOME/protocols/` and `$DEVCRAFT_HOME/templates/collab/worker.toml.tmpl`).
 - Execute all filesystem probes, atomic `worker.toml` writes, and managed-block edits through [scripts/bind_worker.py](scripts/bind_worker.py).
-- **Allowed writes**: `${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}/worker.toml` (`0600`) and user-confirmed global client instruction files (`~/.claude/CLAUDE.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`, `~/.gemini/GEMINI.md`).
+- **Allowed writes**: `${DEVCRAFT_CONFIG:-$HOME/.config/devcraft}/worker.toml` (`0600`) and user-confirmed global client instruction files (`~/.claude/CLAUDE.md`, `${CODEX_HOME:-~/.codex}/AGENTS.md`, `${DSH_HOME:-~/.dsh}/AGENTS.md`, `~/.gemini/GEMINI.md`).
 - **Forbidden writes**: never edit any file inside a target project repository or inside `$DEVCRAFT_CONFIG/protocols/`.
 
 ## Workflow
@@ -21,7 +21,7 @@ Calibrate personal **Human ↔ Agent** preferences and **Agent ↔ Agent** runne
 
 Run `python3 <skill_dir>/scripts/bind_worker.py probe --json` to inspect:
 - Existing `worker.toml` status (`missing`, `configured`, `disabled`, `invalid`).
-- Available CLI binaries on `PATH` (`claude`, `codex`, `dsh`, `herdr`, `gemini`)—never inspect API keys, auth tokens, or `.env` files.
+- Available CLI binaries on `PATH` (`claude`, `codex`, `dsh`, `herdr`, `gemini`, `agy`)—never inspect API keys, auth tokens, or `.env` files.
 - Client global instruction file state, including whether `${CODEX_HOME:-~/.codex}/AGENTS.override.md` shadows `AGENTS.md`.
 
 ### 2. One-time Worker Grill (ask only human decisions)
@@ -31,7 +31,7 @@ Present detected CLIs concisely, then confirm:
    - Preferred conversation language and identifier rule (`en-literal` vs. `localized`).
    - Default verbosity (`concise` | `balanced` | `detailed`) and pushback directness (`direct` | `measured`).
    - Graded autonomy (`[human.autonomy]`: `read_and_test`, `code_edits`, `destructive_or_git` as `auto` or `confirm`).
-   - Short personal rules (`custom_rules`, recommended `<=5`; exceeding warns on stderr rather than rejecting), or opt out (`--disable` records `status = "disabled"` so no future prompt nags).
+   - Short personal rules (`custom_rules`, recommended `<=5`; exceeding warns on stderr rather than rejecting), or opt out (`--disable` records `status = "disabled"` so no future prompt nags). For compute-, batch-, I/O-, or GPU-heavy workflows, offer the optional workload-gated efficiency preset from `$DEVCRAFT_HOME/templates/collab/worker.toml.tmpl` pointing to `codebase-perf` (leaving non-compute users at zero ambient prompt tax).
 2. **Multi-agent runner & role bindings (`[runners]`, `[roles]`)**:
    - Map installed CLIs (or arbitrary local executables/wrappers) to concrete vendor `model_family` slugs (e.g., `openai`, `anthropic`, `google`, `deepseek`—avoid collapsing distinct providers into `"other"`), read-only flags, and an optional single-line `counter_bias` (see `$DEVCRAFT_HOME/protocols/collaboration/model-profiles.md` for positive-anchored templates; start empty until an observable failure mode recurs).
    - Select `preferred_reviewers`, `preferred_council`, `preferred_workers`, `max_parallel_workers` (positive integer `>= 1`, default `2`; worker-local host-resource concurrency budget with no static upper ceiling), and `worktree_root`.

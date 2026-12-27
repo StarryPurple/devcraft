@@ -56,7 +56,7 @@ Place each project-specific fact in its single canonical owner and link from eve
 ### Skill portability and vendoring policy
 
 - **Never generate LLM-paraphrased copies of `codebase-*` skills** inside target repositories. Paraphrased skills lose edge-case guardrails, split the source of truth, collide on triggers, and block clean `git pull` upgrades.
-- **Portable global engine by default**: target repositories consume `codebase-init`, `codebase-refactor`, `codebase-review`, and `codebase-gc` from the installed kit while storing repo-specific truth in native configs, `AGENTS.md`, `docs/architecture.md`, and subtree `**/AGENTS.md`.
+- **Portable global engine by default**: target repositories consume `codebase-init`, `codebase-refactor`, `codebase-review`, `codebase-perf`, and `codebase-gc` from the installed kit while storing repo-specific truth in native configs, `AGENTS.md`, `docs/architecture.md`, and subtree `**/AGENTS.md`.
 - **Explicit opt-in vendoring only**: do not vendor skills automatically during `codebase-init`. If a team explicitly chooses self-contained vendored steady-state skills (`codebase-review`, `codebase-gc`—never one-shot `codebase-init` or `codebase-refactor`), copy the **complete skill directory** (`SKILL.md` plus `references/`) verbatim, record the kit version, and document that repo-local `.agents/skills/` overrides global installs.
 
 ## Ecosystem-native placement contract

@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover - non-POSIX fallback
 
 BEGIN_MARKER = "<!-- begin:devcraft-human -->"
 END_MARKER = "<!-- end:devcraft-human -->"
-CANDIDATE_CLIS = ("claude", "codex", "dsh", "herdr", "gemini")
+CANDIDATE_CLIS = ("claude", "codex", "dsh", "herdr", "gemini", "agy")
 
 ALLOWED_TOP_KEYS = {"schema_version", "status", "human", "runners", "roles"}
 ALLOWED_STATUS = {"configured", "disabled"}
@@ -69,17 +69,24 @@ def _get_tomllib() -> Any:
 
 
 def resolve_config_dir() -> Path:
-    raw = os.environ.get("DEVCRAFT_CONFIG")
+    raw = os.environ.get("DEVCRAFT_CONFIG", "").strip()
     if raw:
-        return Path(os.path.expanduser(raw))
+        return Path(os.path.abspath(os.path.expanduser(raw)))
     return Path.home() / ".config" / "devcraft"
 
 
 def resolve_codex_home() -> Path:
-    raw = os.environ.get("CODEX_HOME")
+    raw = os.environ.get("CODEX_HOME", "").strip()
     if raw:
-        return Path(os.path.expanduser(raw))
+        return Path(os.path.abspath(os.path.expanduser(raw)))
     return Path.home() / ".codex"
+
+
+def resolve_dsh_home() -> Path:
+    raw = os.environ.get("DSH_HOME", "").strip()
+    if raw:
+        return Path(os.path.abspath(os.path.expanduser(raw)))
+    return Path.home() / ".dsh"
 
 
 def _git_worktree_root(cwd: Path) -> Path | None:
@@ -254,7 +261,7 @@ def validate_worker_dict(data: dict[str, Any]) -> dict[str, Any]:
         "destructive_or_git": auto_raw.get("destructive_or_git", "confirm"),
     }
     for ak, av in autonomy.items():
-        if av not in ALLOWED_AUTONOMY_VALS:
+        if not isinstance(av, str) or av not in ALLOWED_AUTONOMY_VALS:
             raise BindError(f"human.autonomy.{ak} must be 'auto' or 'confirm'")
 
     runners_raw = data.get("runners", {})
@@ -541,6 +548,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
     config_dir = resolve_config_dir()
     profile_path = config_dir / "worker.toml"
     codex_home = resolve_codex_home()
+    dsh_home = resolve_dsh_home()
     override_file = codex_home / "AGENTS.override.md"
     shadowed = override_file.is_file() and override_file.stat().st_size > 0
 
@@ -560,6 +568,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         "client_targets": {
             "claude": str(Path.home() / ".claude" / "CLAUDE.md"),
             "codex": str(codex_home / "AGENTS.md"),
+            "dsh": str(dsh_home / "AGENTS.md"),
             "antigravity": str(Path.home() / ".gemini" / "GEMINI.md"),
         },
         "codex_shadowed_by_override": shadowed,

@@ -146,7 +146,7 @@ class TestDevcraftInterop(unittest.TestCase):
                         content,
                         msg=f"forbidden parent-climbing relative path in {md_file}",
                     )
-        self.assertEqual(len(seen_names), 27)
+        self.assertEqual(len(seen_names), 28)
 
     def test_zero_legacy_prefix_outside_historical_notes(self) -> None:
         legacy_pat = re.compile("bet" + "ter[-_]", re.IGNORECASE)
@@ -230,6 +230,7 @@ class TestDevcraftInterop(unittest.TestCase):
                 for sample_skill in (
                     "doc-bootstrap",
                     "codebase-init",
+                    "codebase-perf",
                     "env-init",
                     "service-harness",
                     "devcraft-worker-bind",
@@ -262,6 +263,33 @@ class TestDevcraftInterop(unittest.TestCase):
                     / "offboard-checklists.md"
                 )
                 self.assertTrue(offboard_ref.is_file())
+                self.assertTrue(
+                    (target_dir / "codebase-perf" / "scripts" / "perf_run.py").is_file()
+                )
+                self.assertTrue(
+                    (
+                        fake_home
+                        / ".local"
+                        / "share"
+                        / "devcraft"
+                        / "templates"
+                        / "codebase"
+                        / "benchmark-contract.md.tmpl"
+                    ).is_file()
+                )
+                self.assertTrue(
+                    (
+                        fake_home
+                        / ".local"
+                        / "share"
+                        / "devcraft"
+                        / "templates"
+                        / "collab"
+                        / "hooks"
+                        / "antigravity"
+                        / "devcraft-align-hook.py"
+                    ).is_file()
+                )
                 offboard_text = offboard_ref.read_text(encoding="utf-8")
                 for section in (
                     "Offboarding `env`",
@@ -786,6 +814,8 @@ class TestDevcraftInterop(unittest.TestCase):
             cfg_dir = fake_home / ".config" / "devcraft"
             codex_dir = fake_home / ".codex"
             codex_dir.mkdir(parents=True)
+            dsh_dir = fake_home / ".dsh-custom"
+            dsh_dir.mkdir(parents=True)
             claude_dir = fake_home / ".claude"
             claude_dir.mkdir(parents=True)
             neutral_cwd = tmp_path / "scratch-cwd"
@@ -795,6 +825,7 @@ class TestDevcraftInterop(unittest.TestCase):
             env["HOME"] = str(fake_home)
             env["DEVCRAFT_CONFIG"] = str(cfg_dir)
             env["CODEX_HOME"] = str(codex_dir)
+            env["DSH_HOME"] = str(dsh_dir)
 
             # 1. Initial probe reports missing and unshadowed.
             p1 = subprocess.run(
@@ -809,6 +840,38 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertEqual(info1["status"], "missing")
             self.assertFalse(info1["codex_shadowed_by_override"])
             self.assertIn("dsh", info1["available_clis"])
+            self.assertIn("agy", info1["available_clis"])
+            self.assertEqual(info1["client_targets"]["dsh"], str(dsh_dir / "AGENTS.md"))
+
+            # Whitespace-only DSH_HOME must fall back cleanly to ~/.dsh/AGENTS.md.
+            ws_env = dict(env)
+            ws_env["DSH_HOME"] = "   "
+            p_ws = subprocess.run(
+                [sys.executable, str(bind_script), "probe", "--json"],
+                cwd=neutral_cwd,
+                env=ws_env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(
+                json.loads(p_ws.stdout)["client_targets"]["dsh"],
+                str(fake_home / ".dsh" / "AGENTS.md"),
+            )
+
+            # Non-string autonomy value must fail cleanly with BindError (no TypeError traceback).
+            bad_auto = subprocess.run(
+                [sys.executable, str(bind_script), "apply", "--stdin"],
+                input='schema_version = 1\nstatus = "configured"\n[human.autonomy]\nread_and_test = ["auto"]\n',
+                cwd=neutral_cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad_auto.returncode, 1)
+            self.assertIn("human.autonomy.read_and_test", bad_auto.stderr)
+            self.assertNotIn("Traceback", bad_auto.stderr)
 
             # 2. Non-empty AGENTS.override.md triggers shadowing detection and apply stderr warning.
             (codex_dir / "AGENTS.override.md").write_text(
@@ -826,10 +889,13 @@ class TestDevcraftInterop(unittest.TestCase):
 
             claude_md = claude_dir / "CLAUDE.md"
             codex_md = codex_dir / "AGENTS.md"
+            dsh_md = dsh_dir / "AGENTS.md"
             claude_orig = "# Personal Claude Header\n\nKeep this paragraph intact.\n"
             codex_orig = "# Personal Codex Header\n"
+            dsh_orig = "# Personal DSH Header\n"
             claude_md.write_text(claude_orig, encoding="utf-8")
             codex_md.write_text(codex_orig, encoding="utf-8")
+            dsh_md.write_text(dsh_orig, encoding="utf-8")
 
             app = subprocess.run(
                 [
@@ -841,6 +907,8 @@ class TestDevcraftInterop(unittest.TestCase):
                     str(claude_md),
                     "--target",
                     str(codex_md),
+                    "--target",
+                    str(dsh_md),
                 ],
                 input=sample_worker_toml,
                 cwd=neutral_cwd,
@@ -858,6 +926,11 @@ class TestDevcraftInterop(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(profile_path.stat().st_mode), 0o600)
 
             claude_after = claude_md.read_text(encoding="utf-8")
+            dsh_after = dsh_md.read_text(encoding="utf-8")
+            self.assertIn("# Personal DSH Header\n", dsh_after)
+            self.assertIn("<!-- begin:devcraft-human -->", dsh_after)
+            bound_doc = tomllib.loads(profile_path.read_text(encoding="utf-8"))
+            self.assertIn(str(dsh_md), bound_doc["human"]["managed_targets"])
             self.assertIn(
                 "# Personal Claude Header\n\nKeep this paragraph intact.", claude_after
             )
@@ -908,6 +981,7 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertFalse(profile_path.exists())
             self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
             self.assertEqual(codex_md.read_text(encoding="utf-8"), codex_orig)
+            self.assertEqual(dsh_md.read_text(encoding="utf-8"), dsh_orig)
 
             # 4a. Pre-flight validation: symlink second target aborts BEFORE touching first target.
             bad_symlink = tmp_path / "symlink-target.md"
@@ -933,6 +1007,7 @@ class TestDevcraftInterop(unittest.TestCase):
             self.assertNotEqual(preflight_fail.returncode, 0)
             self.assertEqual(claude_md.read_text(encoding="utf-8"), claude_orig)
             self.assertEqual(codex_md.read_text(encoding="utf-8"), codex_orig)
+            self.assertEqual(dsh_md.read_text(encoding="utf-8"), dsh_orig)
 
             # 4b. Mid-batch write failure recovery: second target in unwritable dir fails after
             # mutating first target, yet worker.toml tracks first target so plain `unbind` cleans up.

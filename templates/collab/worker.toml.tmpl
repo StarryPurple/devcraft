@@ -11,6 +11,8 @@ code_terms = "en-literal"     # en-literal | localized
 verbosity = "concise"         # concise | balanced | detailed
 pushback_style = "direct"     # direct | measured
 custom_rules = []             # optional list of short personal rules (recommended <= 5; soft warning above)
+# Optional workload-gated efficiency preset (opt-in for compute/batch/IO/GPU workflows):
+# custom_rules = ["Compute efficiency (heavy/batch/IO/GPU scripts >15s only): probe free resources, identify bottlenecks, prefer vectorization/batching/bounded concurrency (cap OMP_NUM_THREADS), and verify with codebase-perf perf_run.py; keep trivial scripts simple."]
 managed_targets = []          # managed automatically by devcraft-worker-bind
 
 [human.autonomy]
