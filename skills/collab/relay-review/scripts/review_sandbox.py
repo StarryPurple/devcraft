@@ -54,6 +54,7 @@ ALLOWED_PROXY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
 ALLOWED_CODEX_REASONING_EFFORTS = frozenset(
     {"minimal", "low", "medium", "high", "xhigh", "max"}
 )
+ALLOWED_CODEX_SERVICE_TIERS = frozenset({"default", "fast", "flex", "priority"})
 ALLOWED_CODEX_READ_ONLY_FLAGS_NO_VAL = frozenset({"--ephemeral", "--json", "--search"})
 ALLOWED_CODEX_READ_ONLY_FLAGS_WITH_VAL = frozenset({"-s", "--sandbox"})
 DEFAULT_SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -939,16 +940,20 @@ def _parse_codex_config_override(raw: str) -> str:
     if "=" not in raw or _has_control_or_ws(raw):
         raise ValueError("malformed codex -c override")
     key, val = raw.split("=", 1)
-    if key != "model_reasoning_effort":
-        raise ValueError(
-            f"disallowed codex -c key {key!r}; only 'model_reasoning_effort' is permitted"
-        )
     unquoted = (
-        val.strip('"') if (len(val) >= 2 and val[0] == '"' and val[-1] == '"') else val
+        val[1:-1] if (len(val) >= 2 and val[0] == '"' and val[-1] == '"') else val
     )
-    if unquoted not in ALLOWED_CODEX_REASONING_EFFORTS:
-        raise ValueError(f"unsupported model_reasoning_effort value: {unquoted!r}")
-    return f'model_reasoning_effort="{unquoted}"'
+    if key == "model_reasoning_effort":
+        if unquoted not in ALLOWED_CODEX_REASONING_EFFORTS:
+            raise ValueError(f"unsupported model_reasoning_effort value: {unquoted!r}")
+        return f'model_reasoning_effort="{unquoted}"'
+    if key == "service_tier":
+        if unquoted not in ALLOWED_CODEX_SERVICE_TIERS:
+            raise ValueError(f"unsupported service_tier value: {unquoted!r}")
+        return f'service_tier="{unquoted}"'
+    raise ValueError(
+        f"disallowed codex -c key {key!r}; only 'model_reasoning_effort' and 'service_tier' are permitted"
+    )
 
 
 def resolve_reviewer_runner(
@@ -1073,7 +1078,7 @@ def build_review_runner_cmd(
             "workspace-write",
         ]
         model_seen = False
-        effort_seen = False
+        seen_config_keys: set[str] = set()
         i = 1
         while i < len(target_args):
             tok = target_args[i]
@@ -1100,15 +1105,19 @@ def build_review_runner_cmd(
                 i += 2
                 continue
             if tok == "-c" or tok == "--config":
-                if effort_seen or i + 1 >= len(target_args):
-                    raise ValueError(
-                        "malformed or duplicate -c/--config in codex runner"
-                    )
+                if i + 1 >= len(target_args):
+                    raise ValueError("malformed -c/--config in codex runner")
                 cfg_val = target_args[i + 1]
                 if cfg_val.startswith("-"):
                     raise ValueError("option-shaped value for codex -c override")
-                exec_cmd.extend(["-c", _parse_codex_config_override(cfg_val)])
-                effort_seen = True
+                normalized_cfg = _parse_codex_config_override(cfg_val)
+                cfg_key = normalized_cfg.split("=", 1)[0]
+                if cfg_key in seen_config_keys:
+                    raise ValueError(
+                        f"duplicate codex -c/--config key {cfg_key!r} in codex runner"
+                    )
+                exec_cmd.extend(["-c", normalized_cfg])
+                seen_config_keys.add(cfg_key)
                 i += 2
                 continue
             raise ValueError(f"unsupported codex read_only_args token: {tok!r}")

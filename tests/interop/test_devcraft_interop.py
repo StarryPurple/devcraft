@@ -1719,8 +1719,68 @@ class TestDevcraftInterop(unittest.TestCase):
             dw._parse_codex_config_override('model_reasoning_effort="max"'),
             'model_reasoning_effort="max"',
         )
+        for tier in ("default", "fast", "flex", "priority"):
+            self.assertEqual(
+                dw._parse_codex_config_override(f'service_tier="{tier}"'),
+                f'service_tier="{tier}"',
+            )
+            self.assertEqual(
+                dw._parse_codex_config_override(f"service_tier={tier}"),
+                f'service_tier="{tier}"',
+            )
         with self.assertRaises(ValueError):
             dw._parse_codex_config_override("model_reasoning_effort=ultra")
+        with self.assertRaises(ValueError):
+            dw._parse_codex_config_override("service_tier=turbo")
+        with self.assertRaises(ValueError):
+            dw._parse_codex_config_override('service_tier=""priority""')
+        _, cmd_dual, _ = dw.build_trusted_write_adapter(
+            "codex_dual",
+            {
+                "command": "codex",
+                "read_only_args": [
+                    "exec",
+                    "--ephemeral",
+                    "-s",
+                    "read-only",
+                    "-m",
+                    "gpt-6.3-astra",
+                    "--config",
+                    'model_reasoning_effort="xhigh"',
+                    "-c",
+                    'service_tier="default"',
+                ],
+            },
+            prompt="hello",
+        )
+        cfg_pairs = [
+            (cmd_dual[idx], cmd_dual[idx + 1])
+            for idx in range(len(cmd_dual) - 1)
+            if cmd_dual[idx] == "-c"
+        ]
+        self.assertEqual(
+            cfg_pairs,
+            [
+                ("-c", 'model_reasoning_effort="xhigh"'),
+                ("-c", 'service_tier="default"'),
+            ],
+        )
+        for dup_args in (
+            ["exec", "--config", 'service_tier="fast"', "-c", 'service_tier="default"'],
+            [
+                "exec",
+                "-c",
+                'model_reasoning_effort="high"',
+                "--config",
+                'model_reasoning_effort="max"',
+            ],
+        ):
+            with self.assertRaises(ValueError):
+                dw.build_trusted_write_adapter(
+                    "codex_dup_cfg",
+                    {"command": "codex", "read_only_args": dup_args},
+                    prompt="hello",
+                )
 
         # 2. env-wrapped dsh with leading -- and proxy preserves proxy & forces workspace-write
         kind_d, cmd_d, env_d = dw.build_trusted_write_adapter(

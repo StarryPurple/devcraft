@@ -27,7 +27,7 @@ Select or adapt the entry matching the failure mode you actually observe on a lo
 
 ## Reasoning-Effort Tiering (Decision Complexity × Blast Radius)
 
-Route reasoning effort by **invariant density and integration blast radius** rather than splitting "planning high, coding low" (on Codex-family adapters, `model_reasoning_effort` supports `minimal` / `low` / `medium` / `high` / `xhigh` / `max`; auto-delegating effort modes such as `ultra` remain excluded from single-process leaf adapters):
+Route reasoning effort by **invariant density and integration blast radius** rather than splitting "planning high, coding low" (on Codex-family adapters, `-c` whitelists `model_reasoning_effort` in `minimal` / `low` / `medium` / `high` / `xhigh` / `max`—keeping auto-delegating modes such as `ultra` excluded from single-process leaf adapters—and `service_tier` in `default` / `fast` / `flex` / `priority` so interactive reviews and background coding leaves can separate scheduling tiers without changing `worker.toml` `schema_version = 1`):
 
 | Tier | Workload Profile | Recommended Runner Role / Effort |
 | :--- | :--- | :--- |

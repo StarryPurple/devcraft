@@ -296,8 +296,90 @@ class TestReviewSandboxUnit(unittest.TestCase):
             self.mod._parse_codex_config_override('model_reasoning_effort="max"'),
             'model_reasoning_effort="max"',
         )
+        for tier in ("default", "fast", "flex", "priority"):
+            self.assertEqual(
+                self.mod._parse_codex_config_override(f'service_tier="{tier}"'),
+                f'service_tier="{tier}"',
+            )
+            self.assertEqual(
+                self.mod._parse_codex_config_override(f"service_tier={tier}"),
+                f'service_tier="{tier}"',
+            )
         with self.assertRaises(ValueError):
             self.mod._parse_codex_config_override("model_reasoning_effort=ultra")
+        with self.assertRaises(ValueError):
+            self.mod._parse_codex_config_override("service_tier=turbo")
+        with self.assertRaises(ValueError):
+            self.mod._parse_codex_config_override('service_tier=""priority""')
+
+        repo = self.tmp / "codex_dual_repo"
+        repo.mkdir()
+        scratch = self.tmp / "codex_dual_scratch"
+        scratch.mkdir()
+        out_file = self.tmp / "codex_dual_out.md"
+        with mock.patch.object(
+            self.mod, "CODEX_SHARED_WRITABLE_ROOTS", (self.tmp / "other_tmp",)
+        ):
+            adapter, cmd_dual, _, _ = self.mod.build_review_runner_cmd(
+                "codex_dual",
+                {
+                    "command": "codex",
+                    "read_only_args": [
+                        "exec",
+                        "--ephemeral",
+                        "-s",
+                        "read-only",
+                        "-m",
+                        "gpt-6.3-astra",
+                        "--config",
+                        'model_reasoning_effort="xhigh"',
+                        "-c",
+                        'service_tier="priority"',
+                    ],
+                },
+                repo=repo,
+                scratch=scratch,
+                prompt="review",
+                out_file=out_file,
+            )
+            self.assertEqual(adapter, "codex")
+            cfg_pairs = [
+                (cmd_dual[idx], cmd_dual[idx + 1])
+                for idx in range(len(cmd_dual) - 1)
+                if cmd_dual[idx] == "-c"
+            ]
+            self.assertEqual(
+                cfg_pairs,
+                [
+                    ("-c", 'model_reasoning_effort="xhigh"'),
+                    ("-c", 'service_tier="priority"'),
+                ],
+            )
+            for dup_args in (
+                [
+                    "exec",
+                    "--config",
+                    'service_tier="priority"',
+                    "-c",
+                    'service_tier="default"',
+                ],
+                [
+                    "exec",
+                    "-c",
+                    'model_reasoning_effort="high"',
+                    "--config",
+                    'model_reasoning_effort="max"',
+                ],
+            ):
+                with self.assertRaises(ValueError):
+                    self.mod.build_review_runner_cmd(
+                        "codex_dup_cfg",
+                        {"command": "codex", "read_only_args": dup_args},
+                        repo=repo,
+                        scratch=scratch,
+                        prompt="review",
+                        out_file=out_file,
+                    )
         with self.assertRaises(ValueError):
             self.mod._unwrap_env_command("env", ["SECRET=1", "codex", "exec"])
         with self.assertRaises(ValueError):
