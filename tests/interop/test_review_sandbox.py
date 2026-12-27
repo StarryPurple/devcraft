@@ -937,14 +937,7 @@ class TestReviewSandboxLiveBwrap(unittest.TestCase):
 
         for target in (git_repo, plain_dir):
             marker = target / "concurrent_edit.txt"
-
-            def mutate_later(path: Path = marker) -> None:
-                time.sleep(0.15)
-                path.write_text("drifted", encoding="utf-8")
-
-            t = threading.Thread(target=mutate_later)
-            t.start()
-            proc = subprocess.run(
+            proc = subprocess.Popen(
                 [
                     sys.executable,
                     str(SANDBOX_SCRIPT),
@@ -956,15 +949,27 @@ class TestReviewSandboxLiveBwrap(unittest.TestCase):
                     "--",
                     sys.executable,
                     "-c",
-                    "import time; time.sleep(0.4)",
+                    "import time; print('READY', flush=True); time.sleep(0.25)",
                 ],
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                check=False,
             )
-            t.join()
-            self.assertEqual(proc.returncode, 3, proc.stderr)
-            self.assertIn("drifted", proc.stderr)
+            assert proc.stdout is not None and proc.stderr is not None
+            try:
+                ready_line = proc.stdout.readline().strip()
+                if ready_line != "READY":
+                    self.fail(
+                        f"expected READY, got {ready_line!r}: {proc.stderr.read()}"
+                    )
+                marker.write_text("drifted", encoding="utf-8")
+                _, stderr = proc.communicate(timeout=10)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            self.assertEqual(proc.returncode, 3, stderr)
+            self.assertIn("drifted", stderr)
 
 
 if __name__ == "__main__":
