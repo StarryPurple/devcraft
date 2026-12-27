@@ -70,6 +70,8 @@ def _startup_anchor(today: date | None = None) -> str:
     return (
         "Follow devcraft posture: lead with the direct answer, separate executed facts from hypotheses, "
         "keep passing plumbing silent, surface decision seams and falsified hypotheses with bounds, "
+        "build directly toward the full target (VoI-gate extra demos/spikes/pilots only; keep required preflight/smoke checks, Frontier staging, and frozen stubs), "
+        "keep decision-bearing caveats adjacent and group remaining cross-cutting limitations at reply end, "
         "check the 5 parallel conditions before committing linear step lists or serial cross-repo batches, "
         f"ground technical design via web search {_freshness_clause(today)}, "
         "run cold heterogeneous `relay-council`/`relay-review` on high-impact architecture or protocol design, "
@@ -84,6 +86,8 @@ def _post_compact_anchor(today: date | None = None) -> str:
     return (
         "[devcraft compact re-anchor] Context was just compacted. Re-align with devcraft invariants: "
         "direct answer first, facts vs. hypotheses separated, exception-only reporting, "
+        "direct-to-full default (VoI-gate extra demos/spikes/pilots only; keep preflight/smoke checks and Frontier staging), "
+        "tiered caveats (decision-bearing adjacent, remaining macro limits at reply end), "
         "parallel-before-linear 5-condition check, "
         f"system-date-anchored web grounding {_freshness_clause(today)}, "
         "and cold heterogeneous review for high-impact design."

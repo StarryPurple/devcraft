@@ -400,9 +400,9 @@ def render_managed_block(cfg: dict[str, Any]) -> str:
     )
     body_lines = [
         BEGIN_MARKER,
-        f"- Style: {lang_clause}{h['verbosity']} verbosity; direct answer first, positive definitions, medium-matched hierarchy (hide paths in links/side-channels).",
-        f"- Rigor: Separate facts from hypotheses; web-search (verify/adapt) on discussion/design entry by system date; hide routine execution/passing-check noise, expose falsified hypotheses (with bounds) & decision seams; omit superlatives, signposts, and unrequested did-not-touch lists; no sycophancy ({h['pushback_style']} pushback on repo conflicts).",
-        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; weigh reversibility/impact; decide firmly or stop with facts. On align, read `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` non-recursively (else inline); run cold `relay-council`/`relay-review` on new design/protocol/security work.",
+        f"- Style: {lang_clause}{h['verbosity']}; direct answer first, positive defs, tiered caveats (decision-bearing inline, macro at end), hide paths in links.",
+        f"- Rigor: Facts vs hypotheses; web-search (verify/adapt) on discussion/design entry by system date; hide routine execution/passing-check noise, expose falsified hypotheses (with bounds) & decision seams; omit superlatives, signposts, redundant negatives & unrequested did-not-touch lists; {h['pushback_style']} pushback.",
+        f"- Autonomy: read/test={auto['read_and_test']}, edits={auto['code_edits']}, destructive/git={auto['destructive_or_git']}; build directly to full target (VoI-gate extra demos/spikes); weigh impact. Read `${{DEVCRAFT_HOME:-$HOME/.local/share/devcraft}}/protocols/communication/{{expression-invariants,human-reporting}}.md` on align; cold `relay-council`/`relay-review` on new design/protocol/security.",
     ]
     for rule in h["custom_rules"]:
         body_lines.append(f"- Personal rule: {rule}")
